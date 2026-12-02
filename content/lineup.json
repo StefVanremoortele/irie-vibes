@@ -1,6 +1,6 @@
 {
   "hero": "/assets/heroes/hero-lineup.png",
-  "showHero": false,
+  "showHero": true,
   "actHero": "/assets/heroes/hero-lineup.png",
   "showActHero": true,
   "stages": [
