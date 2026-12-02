@@ -6,7 +6,7 @@
   "blocks": [
     {
       "type": "p",
-      "html": "<strong>Drinks</strong> are available at the main- and campingbar and are paid using tokens. <strong>Tokens</strong> can be bought next to the mainbar and at the campingbar."
+      "html": "<strong>Drinks</strong> are available at the main- and campingbar and are paid using tokens. <strong>Tokens</strong> can be bought at the tokenstand next to the mainbar and at the campingbar."
     },
     {
       "type": "p",
@@ -18,7 +18,7 @@
     },
     {
       "type": "p",
-      "html": "At the <strong>nonfood</strong> market you can wonder around the clothes, records and jewelry shops, get your dreads done or enjoy the craftmanship."
+      "html": "At the <strong>nonfood</strong> market you can wonder around the clothes, records and jewelry shops, get your dreads done or enjoy some craftmanship."
     },
     {
       "type": "p",
