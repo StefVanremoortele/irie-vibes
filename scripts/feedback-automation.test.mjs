@@ -322,7 +322,7 @@ async function buildResult(task, { damaged = false } = {}) {
   const snapshot = JSON.parse(task.body.source);
   const site = await mkdtemp(join(scratch, 'dist-'));
   const generated = {
-    'index.html': '<a href="/lineup/">Line-up</a><img src="/assets/x.png" srcset="/a.png 1x, /b.png 2x"><a href="//cdn.example/x">x</a>',
+    'index.html': '<a href="/lineup/">Line-up</a><img src="/assets/x.png" srcset="/a.png 1x, /b.png 2x"><a href="//cdn.example/x">x</a><div style="background-image:url(&#34;/assets/bg.webp&#34;)"></div>',
     'lineup/index.html': '<link rel="stylesheet" href="/_astro/a.css"><h1>Line-up</h1>',
     '_astro/a.css': '.hero{background:url(/assets/hero.webp)}',
   };
@@ -397,6 +397,7 @@ test('build: the chosen option is claimed, built once and previewed; the item st
   assert.match(home, new RegExp(`href="/${runId}/lineup/"`));
   assert.match(home, new RegExp(`srcset="/${runId}/a.png 1x, /${runId}/b.png 2x"`));
   assert.match(home, /href="\/\/cdn.example\/x"/);
+  assert.match(home, new RegExp(`url\\(&#34;/${runId}/assets/bg.webp`));
   assert.match(await readFile(join(root, '_astro/a.css'), 'utf8'), new RegExp(`url\\(/${runId}/assets/hero.webp\\)`));
   assert.equal(createHash('sha256').update(await readFile(join(root, PUBLIC_FILE))).digest('hex'), PUBLIC_SHA);
   // Patch and check output are kept beside the job store.

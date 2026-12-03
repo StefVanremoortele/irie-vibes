@@ -680,6 +680,12 @@ try {
     for (const result of body.results || []) {
       if (result.job) automation.jobs[result.id] = { ...automation.jobs[result.id], build: result.job };
     }
+    // A claimed item moves to In progress: follow the open one there, so its build stays in view.
+    const followed = (body.results || []).some((result: { id: string; job?: Job }) => result.id === selectedId && result.job && !['failed', 'stale'].includes(result.job.state));
+    if (followed && statusFilter !== 'in_progress') {
+      statusFilter = 'in_progress';
+      writeStorage(FILTER_KEY, statusFilter);
+    }
     lastPayload = '';
     await load();
     if (refused.length) alert(refused.map((result: { id: string; error: string }) => `${result.id.slice(0, 8)}: ${result.error}`).join('\n'));

@@ -699,7 +699,7 @@ async function walk(root, base = '') {
 
 // Root-absolute links in pages and styles point into the run's folder on the preview origin.
 export function rebase(text, prefix, kind) {
-  const css = (input) => input.replace(/url\((\s*['"]?)\/(?!\/)/g, `url($1${prefix}/`);
+  const css = (input) => input.replace(/url\((\s*(?:['"]|&#34;|&quot;|&#39;)?)\/(?!\/)/g, `url($1${prefix}/`);
   if (kind === 'css') return css(text);
   return css(text
     .replace(/(\s(?:href|src|action|poster|data-src)=)(["']?)\/(?!\/)/gi, `$1$2${prefix}/`)

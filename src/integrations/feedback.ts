@@ -5,8 +5,10 @@ import { handleFeedbackRequest } from '../../scripts/feedback-server.mjs';
 // /feedback inbox (feedback, changelog and developer notes tabs; /changelog
 // redirects there). The API is served by the dev server
 // here and by scripts/production.mjs in production (both via
-// scripts/feedback-server.mjs).
+// scripts/feedback-server.mjs). FEEDBACK_TOOL=off leaves it out entirely: the
+// agent platform's worker sets it for build previews, which have no feedback API.
 export default function feedbackIntegration(): AstroIntegration {
+  if (process.env.FEEDBACK_TOOL === 'off') return { name: 'irie-vibes-feedback', hooks: {} };
   return {
     name: 'irie-vibes-feedback',
     hooks: {
