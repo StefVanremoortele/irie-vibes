@@ -26,6 +26,9 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { micromark } from 'micromark';
+import {
+  AutomationError, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, parseIds, serveMedia, startSuggestions,
+} from './feedback-automation.mjs';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -55,13 +58,15 @@ function runnersFile() {
   return resolve(process.env.FEEDBACK_RUNNERS_FILE || join(process.env.HOME || process.cwd(), '.local/state/irie-vibes/runners.json'));
 }
 
-// AI runners still working on feedback; a missing or unreadable file means none.
+// AI runners still working on feedback (the triage skill's runners file plus
+// self-service jobs that are still active); a missing or unreadable file means none.
 async function activeRunners() {
+  const automated = await automationRunners().catch(() => []);
   let data;
   try {
     data = JSON.parse(await readFile(runnersFile(), 'utf8'));
   } catch {
-    return [];
+    return automated;
   }
   const nowMs = Date.now();
   return (Array.isArray(data?.runners) ? data.runners : [])
@@ -73,7 +78,8 @@ async function activeRunners() {
       items: (Array.isArray(runner.items) ? runner.items : []).filter((item) => typeof item === 'string').map((item) => item.slice(0, 36)),
       label: typeof runner.label === 'string' ? runner.label.slice(0, 200) : '',
       startedAt: typeof runner.startedAt === 'string' ? runner.startedAt : '',
-    }));
+    }))
+    .concat(automated);
 }
 
 function safeFilename(input, fallback) {
@@ -457,6 +463,36 @@ async function updateEntry(dir, id, change, message) {
   return withCommentHtml(updated);
 }
 
+// Self-service automation writes back through this: CMS edits are pulled, the
+// live entry is changed (`change` returns null when there is nothing to write),
+// and it resolves only once the change is committed and pushed, so a failed
+// push is retried by the caller instead of being lost.
+function commitEntry(dir, id, change, message) {
+  const file = entryFile(dir, id);
+  const task = gitQueue.then(async () => {
+    const sync = gitSyncEnabled(dir);
+    if (sync) await pull(dir);
+    const updated = await change(await readEntry(file));
+    if (updated) {
+      await writeEntry(dir, updated);
+      await regenerateIndex(dir);
+    }
+    if (sync) await commitAndPush(dir, message);
+    return updated;
+  });
+  gitQueue = task.catch(() => {});
+  return task;
+}
+
+function automationDeps(dir) {
+  return {
+    dir,
+    pullLatest: async () => { if (gitSyncEnabled(dir)) await queueGit(dir, pull); },
+    readEntry: (id) => readEntry(entryFile(dir, id)),
+    commitEntry: (id, change, message) => commitEntry(dir, id, change, message),
+  };
+}
+
 // A tester's reply joins the developer comments, under the pseudonym.
 async function addReply(req, dir, id) {
   const { message } = await readJson(req);
@@ -512,6 +548,16 @@ async function handleApi(req, res, path) {
   if (path === '/__feedback/api/runners') {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     return send(res, 200, { runners: await activeRunners() });
+  }
+  if (path === '/__feedback/api/automation') {
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    return send(res, 200, await automationStatus(automationDeps(dir)));
+  }
+  if (path === '/__feedback/api/automation/suggest') {
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    checkOrigin(req);
+    const ids = parseIds(await readJson(req), MAX_SUGGEST_BATCH);
+    return send(res, 200, { results: await startSuggestions(automationDeps(dir), ids) });
   }
   if (path === '/__feedback/api/notes') {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
@@ -579,13 +625,18 @@ async function serveImage(res, path) {
 // any other path so the caller can pass the request on.
 export async function handleFeedbackRequest(req, res) {
   const path = requestPath(req);
-  if (!path.startsWith('/__feedback/api/') && !path.startsWith('/__feedback/images/')) return false;
+  if (!path.startsWith('/__feedback/api/') && !path.startsWith('/__feedback/images/') && !path.startsWith('/__feedback/internal/')) return false;
   try {
-    if (path.startsWith('/__feedback/images/')) await serveImage(res, path);
+    const media = path.match(/^\/__feedback\/internal\/media\/([0-9a-f]{64})$/);
+    if (path.startsWith('/__feedback/internal/')) {
+      if (media && req.method === 'GET') await serveMedia(req, res, media[1]);
+      else { res.statusCode = 404; res.end(); }
+    } else if (path.startsWith('/__feedback/images/')) await serveImage(res, path);
     else await handleApi(req, res, path);
   } catch (error) {
-    if (!(error instanceof HttpError)) console.error('[feedback]', error);
-    if (!res.headersSent) send(res, error instanceof HttpError ? error.status : 500, { error: error instanceof HttpError ? error.message : 'Feedback service error.' });
+    const known = error instanceof HttpError || error instanceof AutomationError;
+    if (!known) console.error('[feedback]', error);
+    if (!res.headersSent) send(res, known ? error.status : 500, { error: known ? error.message : 'Feedback service error.' });
   }
   return true;
 }
