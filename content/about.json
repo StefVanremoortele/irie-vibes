@@ -59,7 +59,7 @@
     ]
   },
   "initiatives": {
-    "title": "Partnerships & Affiliations",
+    "title": "Partnerships & Initiatives",
     "visible": true,
     "blocks": [
       {
@@ -80,19 +80,11 @@
       },
       {
         "type": "h",
-        "text": "Asylum Centre in Poelkapelle"
+        "text": "Local Social Organisations"
       },
       {
         "type": "p",
-        "text": "What did we do together?"
-      },
-      {
-        "type": "h",
-        "text": "‘t Schoederkloptje"
-      },
-      {
-        "type": "p",
-        "text": "What did we do together?"
+        "text": "Involving social organisations promotes diversity and true inclusivity, bringing people to the festival who wouldn't normally attend. Through mutually beneficial collaborations with partners like vzw 't Schoederkloptje (support for vulnerable people), the Fedasil Poelkapelle refugee centre, and vzw Tordale (support for people with a (suspected) intellectual disability), we put an all-inclusive community into practice."
       },
       {
         "type": "h",
