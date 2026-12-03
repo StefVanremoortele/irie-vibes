@@ -167,6 +167,36 @@ against [VISION.md](VISION.md); the tester clicks the card that matches; only th
 chosen one is built, the item moves to *In progress* with the AI interpretation
 and commit; the tester accepts it (*Done*).
 
+**Self-service suggestions** (where `AGENT_PLATFORM_URL` is set; on the concept
+site since 2026-12-03): testers start the triage themselves. *Generate
+suggestions* above the Triage list works on up to five *New* items without
+proposals; an item without proposals has its own button, and *Regenerate
+suggestions* asks for three new readings while no card is chosen. The browser
+only sends item ids (`POST /__feedback/api/automation/suggest` `{ ids }`, JSON
+from the same origin; other origins get 403). The server
+(`scripts/feedback-automation.mjs`) builds a bounded snapshot of the entry
+(message, comments, page, scope, viewport, selected region, VISION.md and the
+relevant source files read at the `dev` checkout's HEAD, the screenshot's
+SHA-256) and submits the fixed `irie-feedback-suggestions` workflow to the
+private agent platform, which fixes prompts, models (a vision model reads the
+screenshot, Claude writes the options) and budgets. The platform's model host
+fetches the screenshot from `GET /__feedback/internal/media/<sha256>` (bearer
+token, nginx allows only the model host, and only screenshots of jobs still
+running are served). The result is validated and written as `proposals` (plus
+`runId` and `revision`), the `title` only when it is blank; the item stays
+*New*. If the entry changed while the job ran (a reply, an edit, a choice) the
+result is not written and the item shows *Not saved* with *Try again*.
+`GET /__feedback/api/automation` returns each item's job (`queued`, `running`,
+`ready`, `failed`, `stale`); `/feedback` polls it every 4 seconds while a job
+runs, and running jobs also show the runner frame. Jobs are kept in
+`FEEDBACK_AUTOMATION_FILE` (default `~/.local/state/irie-vibes/automation.json`,
+shared by the production and development servers under a lock file), so a
+second click in either view returns the job that is already running. Limits:
+five items per batch, five running jobs, `AUTOMATION_DAILY_RUNS` (default 50)
+runs per day. A writeback is retried until it is committed and pushed. Tests:
+`node --test scripts/feedback-automation.test.mjs` (fake platform, scratch
+folders). Settings: see the header of `scripts/feedback-automation.mjs`.
+
 `/feedback` is the inbox, with three tabs: *Feedback*, *Changelog* and
 *Developer notes*. The top right shows when the website last changed: the
 date of the latest commit outside the CMS-owned `content/` and `public/assets/`
