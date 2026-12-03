@@ -255,3 +255,47 @@ test('a submission lost on the way is resent with the same key', async () => {
   complete(tasks[0].runId);
   assert.equal((await status()).jobs[id].suggest.state, 'ready');
 });
+
+test('with git sync the result is pushed; a failed push is retried without a second commit', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+  const remote = join(scratch, 'remote.git');
+  const clone = join(scratch, 'clone');
+  await rm(remote, { recursive: true, force: true });
+  await rm(clone, { recursive: true, force: true });
+  sh(scratch, 'init', '-q', '--bare', '-b', 'main', remote);
+  sh(scratch, 'clone', '-q', remote, clone);
+  for (const [key, value] of Object.entries({ 'user.name': 'feedback test', 'user.email': 'test@localhost' })) sh(clone, 'config', key, value);
+  const saved = { dir: process.env.FEEDBACK_DIR, sync: process.env.FEEDBACK_GIT_SYNC };
+  try {
+    // Seed the remote with one entry, as the CMS or another server would.
+    process.env.FEEDBACK_DIR = dir;
+    const id = await addEntry();
+    await mkdir(join(clone, 'entries'), { recursive: true });
+    await mkdir(join(clone, 'images', id), { recursive: true });
+    await writeFile(join(clone, 'entries', `${id}.json`), await readFile(join(dir, 'entries', `${id}.json`)));
+    await writeFile(join(clone, 'images', id, 'screenshot.webp'), IMAGE);
+    await writeFile(join(clone, '.gitignore'), 'index.md\n'); // as in the real feedback repo
+    sh(clone, 'add', '-A');
+    sh(clone, 'commit', '-q', '-m', 'seed');
+    sh(clone, 'push', '-q', 'origin', 'HEAD:main');
+    sh(clone, 'branch', '-q', '--set-upstream-to=origin/main');
+    Object.assign(process.env, { FEEDBACK_DIR: clone, FEEDBACK_GIT_SYNC: '1' });
+
+    const started = await (await suggest([id])).json();
+    complete(started.results[0].job.runId);
+    await chmod(join(remote, 'objects'), 0o555); // the push fails
+    assert.equal((await status()).jobs[id].suggest.state, 'running');
+    await chmod(join(remote, 'objects'), 0o755);
+    assert.equal((await status()).jobs[id].suggest.state, 'ready');
+    const pushed = JSON.parse(sh(remote, 'show', `main:entries/${id}.json`));
+    assert.equal(pushed.proposals.runId, started.results[0].job.runId);
+    const log = sh(remote, 'log', '--format=%s', 'main');
+    assert.equal(log.split('\n').filter((line) => line.startsWith('Suggestions for feedback')).length, 1, log);
+    assert.equal(tasks.length, 1);
+  } finally {
+    await chmod(join(remote, 'objects'), 0o755).catch(() => {});
+    process.env.FEEDBACK_DIR = saved.dir;
+    process.env.FEEDBACK_GIT_SYNC = saved.sync;
+  }
+});
