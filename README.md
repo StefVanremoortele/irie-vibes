@@ -197,6 +197,29 @@ runs per day. A writeback is retried until it is committed and pushed. Tests:
 `node --test scripts/feedback-automation.test.mjs` (fake platform, scratch
 folders). Settings: see the header of `scripts/feedback-automation.mjs`.
 
+**Build selected changes** (where `FEEDBACK_PREVIEW_DIR` and
+`FEEDBACK_PREVIEW_ORIGIN` are set too; concept since 2026-12-03): once a card is
+chosen, *Build it* (or *Build chosen* above the Triage list, up to three items)
+builds that option without a developer. The item is claimed first: it moves to
+*In progress* with the option's interpretation, and `build` records the job
+key, option and the pinned `dev` revision. Older *In progress* items that never
+had a choice can get suggestions and choose once. The server then sends the
+`irie-feedback-build` workflow to the agent platform, one build at a time
+(others show *Waiting to build*): one model call writes the edits, and the
+platform's isolated worker applies them to that revision and runs `astro check`
+and `astro build` offline, without credentials and without the feedback tool
+(`FEEDBACK_TOOL=off`). One repair round follows a failed check or build. The
+result is a static preview at `FEEDBACK_PREVIEW_ORIGIN/<run>/` (a separate origin
+from the concept site, with no feedback routes or cookies; root-absolute links
+are rewritten into the run's folder) and a candidate commit on a local branch
+`feedback/<item>-<run>` in the `dev` checkout. That commit is never pushed: a
+maintainer lands it on `dev` and records `interpretation.commit`. `build` then
+holds `runId`, `candidate`, `branch`, `preview`, `summary` and `checks`, and
+the patch and check output are kept in `builds/<run>/` beside the job store.
+The item stays *In progress*: *Review preview*, then *Accept change* (Done). A
+failed build shows its reason and *Try again*. An item with
+`interpretation.commit` is never rebuilt.
+
 `/feedback` is the inbox, with three tabs: *Feedback*, *Changelog* and
 *Developer notes*. The top right shows when the website last changed: the
 date of the latest commit outside the CMS-owned `content/` and `public/assets/`
