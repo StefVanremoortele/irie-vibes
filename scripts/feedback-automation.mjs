@@ -1,6 +1,15 @@
-// Self-service feedback automation: testers start "Generate suggestions" from
-// /feedback; this backend submits fixed jobs to the private agent platform and
-// writes the validated result back to the feedback entry.
+// Self-service feedback automation: testers start "Generate suggestions" and
+// "Build" from /feedback; this backend submits fixed jobs to the private agent
+// platform and writes the validated result back to the feedback entry.
+//
+// Build: the chosen option is claimed first (New -> In progress, interpretation
+// recorded, `build` bound to the job key, option and dev revision), then sent to
+// the platform's isolated worker one at a time. A finished build becomes a
+// static preview on a separate origin (FEEDBACK_PREVIEW_ORIGIN/<run>/, files in
+// FEEDBACK_PREVIEW_DIR, no feedback routes or cookies) and a candidate commit on
+// a local branch `feedback/<item>-<run>` in AUTOMATION_SOURCE_REPO; the patch and
+// check output stay beside the job store. Nothing is pushed: the item stays In
+// progress until the tester accepts it.
 //
 // The browser only names item IDs. Everything sent to the platform (the bounded
 // snapshot of the entry, VISION.md and relevant source at a pinned dev revision,
@@ -22,20 +31,31 @@
 //      checkout whose HEAD is the pinned revision), FEEDBACK_AUTOMATION_FILE
 //      (default ~/.local/state/irie-vibes/automation.json),
 //      FEEDBACK_ALLOWED_ORIGINS (extra origins, comma separated, for local testing),
-//      AUTOMATION_SERVICE (name recorded as writer), AUTOMATION_DAILY_RUNS (default 50).
+//      AUTOMATION_SERVICE (name recorded as writer), AUTOMATION_DAILY_RUNS (default 50),
+//      FEEDBACK_PREVIEW_DIR and FEEDBACK_PREVIEW_ORIGIN (both set = Build is on).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { dirname, extname, join, posix, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 export const SUGGEST_WORKFLOW = 'irie-feedback-suggestions';
+export const BUILD_WORKFLOW = 'irie-feedback-build';
 export const MAX_SUGGEST_BATCH = 5;
+export const MAX_BUILD_BATCH = 3;
 const MAX_ACTIVE_SUGGEST = 5;
-const ACTIVE = new Set(['submitting', 'running', 'writing']);
+const MAX_SENT_BUILDS = 1; // builds on the platform at a time; the rest wait here ("queued")
+const PREVIEW_KEEP = 30;
+// waiting: a build not yet sent; collecting: a finished build being unpacked.
+const ACTIVE = new Set(['waiting', 'submitting', 'running', 'collecting', 'writing']);
+const SENT = new Set(['submitting', 'running', 'collecting', 'writing']);
+const WORKFLOWS = { suggest: SUGGEST_WORKFLOW, build: BUILD_WORKFLOW };
+const EDIT_PATH = /^(?:src|content)\/[A-Za-z0-9_.[\]/-]{1,180}\.(?:astro|ts|js|mjs|css|json|md|yml|yaml|svg)$/;
 const WRITE_CLAIM_MS = 2 * 60 * 1000;
 const FILE_CAP = 8000;
 const FILES_CAP = 22000;
@@ -56,6 +76,7 @@ export class AutomationError extends Error {
 }
 
 export const automationEnabled = () => Boolean(process.env.AGENT_PLATFORM_URL);
+export const buildsEnabled = () => automationEnabled() && Boolean(process.env.FEEDBACK_PREVIEW_DIR && process.env.FEEDBACK_PREVIEW_ORIGIN);
 const serviceName = () => process.env.AUTOMATION_SERVICE || `pid-${process.pid}`;
 const dailyLimit = () => Number(process.env.AUTOMATION_DAILY_RUNS) || 50;
 
@@ -111,7 +132,7 @@ const jobKey = (id, kind) => `${id}:${kind}`;
 // What testers see: no tokens, keys or paths.
 export function publicJob(job) {
   if (!job) return undefined;
-  const state = job.state === 'submitting' ? 'queued' : job.state === 'writing' ? 'running' : job.state;
+  const state = ['waiting', 'submitting'].includes(job.state) ? 'queued' : ['collecting', 'writing'].includes(job.state) ? 'running' : job.state;
   return {
     kind: job.kind,
     state: job.platformStatus === 'queued' && state === 'running' ? 'queued' : state,
@@ -120,6 +141,7 @@ export function publicJob(job) {
     updatedAt: job.updatedAt,
     ...(job.error ? { error: job.error } : {}),
     ...(job.mode ? { mode: job.mode } : {}),
+    ...(job.option ? { option: job.option } : {}),
   };
 }
 
@@ -225,7 +247,7 @@ export function candidateFiles(entry, tracked) {
 
 const IMPORT = /^\s*import\s+[^'"]*from\s+['"](\.{1,2}\/[^'"]+\.astro)['"]/gm;
 
-async function relevantFiles(repo, revision, entry) {
+async function relevantFiles(repo, revision, entry, { fileCap = FILE_CAP, filesCap = FILES_CAP, max = 8 } = {}) {
   const { stdout } = await git(repo, 'ls-tree', '-r', '--name-only', revision);
   const tracked = new Set(stdout.split('\n').filter(Boolean));
   const show = async (path) => (await git(repo, 'show', `${revision}:${path}`)).stdout;
@@ -244,8 +266,8 @@ async function relevantFiles(repo, revision, entry) {
   const order = [...primary.filter((path) => !site.includes(path)), ...components.slice(0, 3), ...site];
   const files = [];
   let total = 0;
-  for (const path of order.slice(0, 8)) {
-    const room = Math.min(FILE_CAP, FILES_CAP - total);
+  for (const path of order.slice(0, max)) {
+    const room = Math.min(fileCap, filesCap - total);
     if (room < 400) break;
     const piece = clip(texts.get(path) ?? await show(path), room);
     total += piece.content.length;
@@ -272,11 +294,7 @@ const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : 
 const box = (value) => (value && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(value[key]))
   ? { x: value.x, y: value.y, width: Math.max(0, value.width), height: Math.max(0, value.height) } : null);
 
-export async function buildSnapshot(dir, entry) {
-  const repo = sourceRepo();
-  const revision = (await git(repo, 'rev-parse', 'HEAD')).stdout.trim();
-  const vision = (await git(repo, 'show', `${revision}:VISION.md`)).stdout.slice(0, 7000);
-  const files = await relevantFiles(repo, revision, entry);
+function snapshotItem(entry) {
   let commentRoom = 4000;
   const comments = (entry.comments || []).filter((comment) => comment && typeof comment.message === 'string').slice(-12).map((comment) => {
     const message = comment.message.slice(0, Math.min(2000, commentRoom));
@@ -298,21 +316,71 @@ export async function buildSnapshot(dir, entry) {
     embeds: (entry.metadata?.embeds || []).slice(0, 5).filter((embed) => ['youtube', 'map', 'iframe'].includes(embed?.kind))
       .map((embed) => ({ kind: embed.kind, url: text(embed.url, 500), title: text(embed.title, 200) })),
   };
+  return item;
+}
+
+export async function buildSnapshot(dir, entry) {
+  const repo = sourceRepo();
+  const revision = (await git(repo, 'rev-parse', 'HEAD')).stdout.trim();
+  const vision = (await git(repo, 'show', `${revision}:VISION.md`)).stdout.slice(0, 7000);
+  const files = await relevantFiles(repo, revision, entry);
+  const item = snapshotItem(entry);
   const { imageSha256, imagePath } = await screenshot(dir, entry);
   const previous = (entry.proposals?.options || []).map((option) => text(option?.title, 120)).filter(Boolean).slice(0, 3);
   const snapshot = { item, revision, vision, files, image_sha256: imageSha256 || null, ...(previous.length ? { previous_options: previous } : {}) };
   return { snapshot, imagePath, revision };
 }
 
+// The chosen option as the build workflow takes it, or undefined.
+export function chosenOption(entry) {
+  const option = (entry.proposals?.options || []).find((item) => item?.key === entry.proposals?.chosen);
+  if (!option || !['A', 'B', 'C'].includes(option.key)) return undefined;
+  const clean = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const chosen = {
+    key: option.key,
+    title: clean(option.title, 80),
+    interpretation: clean(option.interpretation, 700),
+    implementation: clean(option.implementation || option.interpretation, 1400),
+  };
+  return chosen.title.length >= 2 && chosen.interpretation.length >= 5 && chosen.implementation.length >= 5 ? chosen : undefined;
+}
+
+export async function buildBuildSnapshot(entry, option) {
+  const repo = sourceRepo();
+  const revision = (await git(repo, 'rev-parse', 'HEAD')).stdout.trim();
+  const vision = (await git(repo, 'show', `${revision}:VISION.md`)).stdout.slice(0, 7000);
+  const lockfile = sha256((await run('git', ['show', `${revision}:package-lock.json`], { cwd: repo, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 })).stdout);
+  const files = await relevantFiles(repo, revision, entry, { fileCap: 14000, filesCap: 26000, max: 10 });
+  return { snapshot: { item: snapshotItem(entry), option, revision, lockfile, vision, files }, revision, lockfile };
+}
+
 // ---- Eligibility and the input digest ---------------------------------------
 
 const hasOptions = (entry) => Array.isArray(entry.proposals?.options) && entry.proposals.options.length > 0;
 
-// Why an item can't get suggestions now, or '' when it can.
+// Why an item can't get suggestions now, or '' when it can. In-progress items
+// from before self-service, without a choice and not built, can get them too.
 export function suggestBlocker(entry) {
+  if (entry.status === 'In progress' && !entry.proposals?.chosen && !entry.interpretation?.commit && !entry.build?.key) return '';
   if (entry.status !== 'New') return 'Only new feedback gets suggestions.';
   if (entry.proposals?.chosen) return 'An option is already chosen; clear the choice first.';
   return '';
+}
+
+// Why the chosen option of an item can't be built now, or '' when it can.
+export function buildBlocker(entry) {
+  if (entry.interpretation?.commit) return 'Already built.';
+  if (!['New', 'In progress'].includes(entry.status)) return 'Only new or in-progress feedback can be built.';
+  if (!hasOptions(entry)) return 'Generate suggestions and choose one first.';
+  if (!entry.proposals?.chosen) return 'Choose an option first.';
+  if (!chosenOption(entry)) return 'The chosen option is incomplete.';
+  if (entry.build?.preview && entry.build.option === entry.proposals.chosen) return 'Already built: review the preview.';
+  return '';
+}
+
+// What a build is based on: the feedback text and the chosen option.
+export function buildDigest(entry) {
+  return sha256(JSON.stringify({ message: entry.message || '', page: entry.page || '', scope: entry.scope || '', option: chosenOption(entry) || null }));
 }
 
 // What the suggestions are based on. A different digest at writeback means
@@ -410,13 +478,113 @@ export async function startSuggestions(deps, ids) {
   return results;
 }
 
+// deps: { dir, pullLatest(), readEntry(id), commitEntry(id, change, message) }
+export async function startBuilds(deps, ids) {
+  if (!buildsEnabled()) throw new AutomationError(503, 'Building is not available here.');
+  await deps.pullLatest();
+  const results = [];
+  for (const id of ids) {
+    let entry;
+    try {
+      entry = await deps.readEntry(id);
+    } catch {
+      results.push({ id, error: 'Feedback item not found.' });
+      continue;
+    }
+    const running = (await readStore(storeFile())).jobs[jobKey(id, 'build')];
+    if (running && ACTIVE.has(running.state)) {
+      results.push({ id, job: publicJob(running), created: false });
+      continue;
+    }
+    const blocker = buildBlocker(entry);
+    if (blocker) {
+      results.push({ id, error: blocker });
+      continue;
+    }
+    const option = chosenOption(entry);
+    const built = await buildBuildSnapshot(entry, option);
+    const source = JSON.stringify(built.snapshot);
+    if (source.length > 60000) {
+      results.push({ id, error: 'This feedback is too long to build automatically.' });
+      continue;
+    }
+    const claimed = await withStore((data) => {
+      const existing = data.jobs[jobKey(id, 'build')];
+      if (existing && ACTIVE.has(existing.state)) return { job: existing, created: false };
+      const day = now().slice(0, 10);
+      if ((data.days[day] || 0) >= dailyLimit()) return { error: 'The daily limit for automatic runs is reached.' };
+      data.days = { [day]: (data.days[day] || 0) + 1 };
+      const seq = (data.seq[jobKey(id, 'build')] || 0) + 1;
+      data.seq[jobKey(id, 'build')] = seq;
+      const job = {
+        item: id, kind: 'build', state: 'waiting', claimed: false, key: `irie-bld-${id}-${seq}`, seq,
+        option: option.key, optionTitle: option.title, by: entry.proposals?.by || 'AI', inputDigest: buildDigest(entry),
+        revision: built.revision, lockfile: built.lockfile, page: entry.scope === 'admin' ? '/' : pagePath(entry.page), source,
+        createdAt: now(), updatedAt: now(), runId: '', error: '',
+      };
+      data.jobs[jobKey(id, 'build')] = job;
+      return { job, created: true };
+    });
+    if (claimed.error) {
+      results.push({ id, error: claimed.error });
+      continue;
+    }
+    const job = claimed.created ? await claimItem(deps, claimed.job) : claimed.job;
+    results.push({ id, job: publicJob(job), created: claimed.created });
+  }
+  ensureSync(deps);
+  void syncJobs(deps).catch(() => {});
+  return results;
+}
+
+// Pick-up before building: the item moves to In progress with the chosen
+// option's interpretation, and `build` binds it to this job (key, option, revision).
+async function claimItem(deps, job) {
+  try {
+    await deps.commitEntry(job.item, (entry) => {
+      if (entry.build?.key === job.key && entry.status === 'In progress') return null; // claimed before; only the push is retried
+      if (entry.interpretation?.commit) throw new StaleResult('This feedback was built in the meantime.');
+      if (entry.proposals?.chosen !== job.option || buildDigest(entry) !== job.inputDigest) throw new StaleResult('The feedback or the choice changed. Build again.');
+      if (!['New', 'In progress'].includes(entry.status)) throw new StaleResult('This feedback is no longer open.');
+      const option = chosenOption(entry);
+      return {
+        ...entry,
+        status: 'In progress',
+        interpretation: entry.interpretation?.text ? entry.interpretation : { text: option.interpretation, by: job.by, date: now() },
+        build: { key: job.key, option: job.option, revision: job.revision, requestedAt: now() },
+      };
+    }, `Build feedback: ${job.item} (option ${job.option})`);
+  } catch (error) {
+    if (error instanceof StaleResult) return updateJob(job, { state: 'stale', error: error.message, source: undefined });
+    if (error?.status === 404) return updateJob(job, { state: 'failed', error: 'The feedback item was deleted.', source: undefined });
+    return updateJob(job, { state: 'failed', error: 'Could not save the start of the build. Try again.', source: undefined });
+  }
+  return updateJob(job, { claimed: true });
+}
+
+// A waiting build is sent when no other build is on the platform (checked under the lock).
+async function sendWaiting(job) {
+  const ready = await withStore((data) => {
+    const current = data.jobs[jobKey(job.item, job.kind)];
+    if (!current || current.key !== job.key || current.state !== 'waiting' || !current.claimed) return null;
+    const sent = Object.values(data.jobs).filter((other) => other.kind === 'build' && SENT.has(other.state)).length;
+    if (sent >= MAX_SENT_BUILDS) return null;
+    current.state = 'submitting';
+    current.updatedAt = now();
+    return { ...current };
+  });
+  return ready ? submit(ready) : job;
+}
+
 // Sends a job to the platform. The idempotency key makes a repeat after a crash
 // or a lost response return the same run.
 async function submit(job) {
   let response;
   try {
     response = await platformRequest('POST', '/api/tasks', {
-      workflow: SUGGEST_WORKFLOW, objective: `Irie Vibes feedback ${job.item.slice(0, 8)}`, source: job.source,
+      workflow: WORKFLOWS[job.kind],
+      objective: job.kind === 'build' ? `Irie Vibes build ${job.item.slice(0, 8)} option ${job.option}` : `Irie Vibes feedback ${job.item.slice(0, 8)}`,
+      source: job.source,
     }, job.key);
   } catch {
     return updateJob(job, { error: '' }); // stays "submitting"; the next sync retries with the same key
@@ -450,8 +618,20 @@ function suggestionsValid(value) {
       && ['S', 'M', 'L'].includes(option.effort));
 }
 
-async function follow(job) {
+const BUILD_ERRORS = {
+  build_failed: 'The change did not pass astro check and build.',
+  build_unavailable: 'The AI could not build this option.',
+  source_not_staged: 'The build worker does not have this version of the site yet. Try again in a minute.',
+  dependencies_not_staged: 'The build worker does not have this version of the site yet. Try again in a minute.',
+  invalid_model_output: 'The AI returned an unusable change.',
+  time_budget_exhausted: 'The build took too long.',
+  preview_too_large: 'The preview was too large.',
+};
+
+async function follow(deps, job) {
+  if (job.state === 'waiting') return job.claimed ? sendWaiting(job) : claimItem(deps, job);
   if (job.state === 'submitting') return submit({ ...job, source: job.source });
+  if (job.state === 'collecting') return collect(job);
   if (job.state !== 'running') return job;
   let response;
   try {
@@ -461,6 +641,16 @@ async function follow(job) {
   }
   if (response.status !== 200) return job;
   const runState = response.body.status;
+  if (job.kind === 'build') {
+    if (runState === 'completed') return collect(job, response.body.result);
+    if (FAILED.has(runState)) {
+      const code = String(response.body.error || '');
+      const explanation = code === 'build_unavailable' && typeof response.body.result?.explanation === 'string' ? ` ${response.body.result.explanation}` : '';
+      const reason = BUILD_ERRORS[code] || (typeof response.body.error_text === 'string' && response.body.error_text) || 'The build failed.';
+      return updateJob(job, { state: 'failed', error: `${reason}${explanation}`.slice(0, 400), platformStatus: runState, source: undefined });
+    }
+    return job.platformStatus === runState ? job : updateJob(job, { platformStatus: runState });
+  }
   if (runState === 'completed') {
     const suggestions = response.body.result?.suggestions;
     if (!suggestionsValid(suggestions)) return updateJob(job, { state: 'failed', error: 'The suggestions came back in the wrong format.' });
@@ -474,6 +664,190 @@ async function follow(job) {
 }
 
 class StaleResult extends Error {}
+class BuildResultError extends Error {}
+
+// ---- Build results: preview, candidate commit, retained evidence ----------------
+
+const previewRoot = () => resolve(process.env.FEEDBACK_PREVIEW_DIR || '');
+const buildsDir = () => join(dirname(storeFile()), 'builds');
+const exists = (path) => stat(path).then(() => true, () => false);
+
+function runInput(command, args, input, options = {}) {
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = [];
+    const err = [];
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolveRun(Buffer.concat(out).toString('utf8'))
+      : reject(new Error(`${command} exited ${code}: ${Buffer.concat(err).toString('utf8').slice(0, 300)}`))));
+    child.stdin.end(input);
+  });
+}
+
+async function walk(root, base = '') {
+  const out = [];
+  for (const item of await readdir(join(root, base), { withFileTypes: true })) {
+    const relative = base ? `${base}/${item.name}` : item.name;
+    if (item.isDirectory()) out.push(...await walk(root, relative));
+    else if (item.isFile()) out.push(relative);
+    else throw new BuildResultError(`Unexpected entry in the preview: ${relative}`);
+  }
+  return out;
+}
+
+// Root-absolute links in pages and styles point into the run's folder on the preview origin.
+export function rebase(text, prefix, kind) {
+  const css = (input) => input.replace(/url\((\s*['"]?)\/(?!\/)/g, `url($1${prefix}/`);
+  if (kind === 'css') return css(text);
+  return css(text
+    .replace(/(\s(?:href|src|action|poster|data-src)=)(["']?)\/(?!\/)/gi, `$1$2${prefix}/`)
+    .replace(/(\s(?:srcset|imagesrcset)=)(["'])([^"']*)\2/gi, (match, name, quote, list) => `${name}${quote}${list.replace(/(^|,\s*)\/(?!\/)/g, `$1${prefix}/`)}${quote}`));
+}
+
+// Unpacks the preview into FEEDBACK_PREVIEW_DIR/<run>: generated files from the archive, unchanged
+// public/ files from the revision itself, every file checked against the worker's manifest.
+async function unpackPreview(job, preview) {
+  const root = previewRoot();
+  const target = join(root, job.runId);
+  if (await exists(target)) return;
+  const archive = Buffer.from(String(preview?.archive || ''), 'base64');
+  const manifest = preview?.manifest && typeof preview.manifest === 'object' ? preview.manifest : {};
+  const listed = Array.isArray(preview?.public) ? preview.public : [];
+  if (!archive.length || sha256(archive) !== preview.archive_sha256) throw new BuildResultError('The preview archive is damaged.');
+  const names = Object.keys(manifest);
+  const safe = (name) => typeof name === 'string' && name.length <= 300 && !name.startsWith('/') && !name.split('/').some((part) => !part || part === '.' || part === '..') && !/[\x00-\x1f\x7f\\]/.test(name);
+  if (!names.length || names.length > 3000 || !names.every(safe) || !listed.every((name) => safe(name) && manifest[name])) throw new BuildResultError('The preview file list is invalid.');
+  await mkdir(root, { recursive: true });
+  const work = await mkdtemp(join(root, `.in-${job.runId.slice(0, 8)}-`));
+  try {
+    const site = join(work, 'site');
+    await mkdir(site);
+    await writeFile(join(work, 'preview.tar.xz'), archive);
+    await run('tar', ['-xJf', join(work, 'preview.tar.xz'), '-C', site, '--no-same-owner', '--no-same-permissions']);
+    if (listed.length) {
+      const repo = sourceRepo();
+      await run('git', ['archive', '--format=tar', '-o', join(work, 'public.tar'), job.revision, 'public'], { cwd: repo });
+      await mkdir(join(work, 'public'));
+      await run('tar', ['-xf', join(work, 'public.tar'), '-C', join(work, 'public'), '--no-same-owner', '--no-same-permissions']);
+      for (const name of listed) {
+        await mkdir(dirname(join(site, name)), { recursive: true });
+        await rename(join(work, 'public', 'public', name), join(site, name));
+      }
+    }
+    const files = await walk(site);
+    if (files.length !== names.length || files.some((name) => !manifest[name])) throw new BuildResultError('The preview does not match its file list.');
+    const prefix = `/${job.runId}`;
+    for (const name of files) {
+      const path = join(site, name);
+      const data = await readFile(path);
+      if (sha256(data) !== manifest[name]) throw new BuildResultError(`A preview file does not match: ${name}`);
+      const kind = name.endsWith('.html') ? 'html' : name.endsWith('.css') ? 'css' : '';
+      if (kind) await writeFile(path, rebase(data.toString('utf8'), prefix, kind));
+    }
+    await run('chmod', ['-R', 'a+rX,go-w', site]);
+    try {
+      await rename(site, target);
+    } catch (error) {
+      if (!(await exists(target))) throw error; // the other server unpacked it first
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+  const runs = [];
+  for (const item of await readdir(root, { withFileTypes: true })) {
+    if (item.isDirectory() && /^[0-9a-f-]{36}$/.test(item.name)) runs.push({ name: item.name, time: (await stat(join(root, item.name))).mtimeMs });
+  }
+  for (const old of runs.sort((a, b) => b.time - a.time).slice(PREVIEW_KEEP)) await rm(join(root, old.name), { recursive: true, force: true });
+}
+
+// The changed files on top of the pinned revision, as a commit on a local branch (never pushed).
+async function candidateCommit(job, result) {
+  const repo = sourceRepo();
+  const branch = `feedback/${job.item.slice(0, 8)}-${job.runId.slice(0, 8)}`;
+  const known = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then((out) => out.stdout.trim(), () => '');
+  if (known) return { candidate: known, branch };
+  const files = result.files && typeof result.files === 'object' ? Object.entries(result.files) : [];
+  if (!files.length || files.length > 12 || files.some(([path, content]) => !EDIT_PATH.test(path) || path.split('/').includes('..') || typeof content !== 'string')) {
+    throw new BuildResultError('The changed files are invalid.');
+  }
+  const work = await mkdtemp(join(tmpdir(), 'irie-candidate-'));
+  const env = {
+    ...process.env, GIT_INDEX_FILE: join(work, 'index'),
+    GIT_AUTHOR_NAME: 'Irie Vibes feedback', GIT_AUTHOR_EMAIL: 'feedback@irie-vibes.invalid',
+    GIT_COMMITTER_NAME: 'Irie Vibes feedback', GIT_COMMITTER_EMAIL: 'feedback@irie-vibes.invalid',
+  };
+  try {
+    await run('git', ['read-tree', job.revision], { cwd: repo, env });
+    for (const [path, content] of files) {
+      const blob = (await runInput('git', ['hash-object', '-w', '--stdin'], content, { cwd: repo })).trim();
+      await run('git', ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], { cwd: repo, env });
+    }
+    const tree = (await run('git', ['write-tree'], { cwd: repo, env })).stdout.trim();
+    const message = `Feedback ${job.item.slice(0, 8)}: ${job.optionTitle}\n\n${String(result.summary || '').slice(0, 1200)}\n\nFeedback: ${job.item}\nOption: ${job.option}\nAgent platform run: ${job.runId}\n`;
+    const candidate = (await runInput('git', ['commit-tree', tree, '-p', job.revision, '-F', '-'], message, { cwd: repo, env })).trim();
+    try {
+      await run('git', ['update-ref', `refs/heads/${branch}`, candidate, ''], { cwd: repo });
+    } catch {
+      const other = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then((out) => out.stdout.trim(), () => '');
+      if (!other) throw new Error('Could not record the candidate commit.');
+      return { candidate: other, branch };
+    }
+    return { candidate, branch };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+const checkSummary = (checks) => Object.fromEntries(['check', 'build'].map((name) => [name, {
+  passed: checks?.[name]?.exit_code === 0, seconds: Number(checks?.[name]?.seconds) || 0,
+}]));
+
+// A finished build: unpack the preview, record the candidate commit and keep the
+// patch and check output, then write the result to the entry. One server collects.
+async function collect(job, result) {
+  const claimed = await withStore((data) => {
+    const current = data.jobs[jobKey(job.item, job.kind)];
+    if (!current || current.key !== job.key || !['running', 'collecting'].includes(current.state)) return null;
+    if (current.state === 'collecting' && current.collector !== serviceName() && Date.now() - Date.parse(current.collectingAt || 0) < WRITE_CLAIM_MS) return null;
+    Object.assign(current, { state: 'collecting', collector: serviceName(), collectingAt: new Date().toISOString(), updatedAt: now() });
+    return { ...current };
+  });
+  if (!claimed) return job;
+  try {
+    if (!result) {
+      const response = await platformRequest('GET', `/api/runs/${claimed.runId}`);
+      if (response.status !== 200 || response.body.status !== 'completed') return claimed;
+      result = response.body.result;
+    }
+    if (result?.item !== claimed.item || result.option !== claimed.option || result.revision !== claimed.revision) {
+      throw new BuildResultError('The build result does not match the request.');
+    }
+    await unpackPreview(claimed, result.preview);
+    const { candidate, branch } = await candidateCommit(claimed, result);
+    const evidence = join(buildsDir(), claimed.runId);
+    await mkdir(evidence, { recursive: true });
+    await writeFile(join(evidence, 'patch.diff'), String(result.patch || ''));
+    await writeFile(join(evidence, 'checks.json'), `${JSON.stringify(result.checks || {}, null, 2)}\n`);
+    await writeFile(join(evidence, 'build.json'), `${JSON.stringify({
+      item: claimed.item, option: claimed.option, runId: claimed.runId, revision: claimed.revision, lockfile: result.lockfile,
+      candidate, branch, summary: result.summary, files: Object.keys(result.files || {}), repaired: Boolean(result.repaired), usage: result.usage,
+    }, null, 2)}\n`);
+    const origin = String(process.env.FEEDBACK_PREVIEW_ORIGIN).replace(/\/+$/, '');
+    const page = claimed.page === '/' ? '/' : `${claimed.page}/`;
+    return updateJob(claimed, {
+      state: 'writing', collector: undefined, collectingAt: undefined, platformStatus: 'completed',
+      result: { candidate, branch, preview: `${origin}/${claimed.runId}${page}`, summary: String(result.summary || '').slice(0, 1200), checks: checkSummary(result.checks) },
+    });
+  } catch (error) {
+    if (error instanceof BuildResultError) {
+      return updateJob(claimed, { state: 'failed', error: error.message, collector: undefined, collectingAt: undefined, source: undefined });
+    }
+    console.error(`[feedback] build ${claimed.item.slice(0, 8)}: ${error.message}`);
+    return updateJob(claimed, { collector: undefined, collectingAt: undefined, writeError: String(error?.message || error).slice(0, 200) });
+  }
+}
 
 const byLine = (model) => (/^claude/i.test(model || '') ? 'Claude (AI)' : 'AI');
 
@@ -489,6 +863,7 @@ async function writeBack(deps, job) {
     return { ...current };
   });
   if (!claimed) return;
+  if (claimed.kind === 'build') return writeBuild(deps, claimed);
   const { suggestions, model, revision } = claimed.result;
   try {
     await deps.commitEntry(claimed.item, (entry) => {
@@ -513,6 +888,31 @@ async function writeBack(deps, job) {
   }
 }
 
+// The build result on the entry: preview, candidate commit and check outcome. The
+// item stays In progress; it is Done only when the tester accepts it.
+async function writeBuild(deps, claimed) {
+  const { candidate, branch, preview, summary, checks } = claimed.result;
+  try {
+    await deps.commitEntry(claimed.item, (entry) => {
+      if (entry.build?.runId === claimed.runId && entry.build?.preview) return null; // written before; only the push is retried
+      if (entry.build?.key !== claimed.key || entry.proposals?.chosen !== claimed.option || entry.interpretation?.commit) throw new StaleResult();
+      return {
+        ...entry,
+        build: { ...entry.build, runId: claimed.runId, candidate, branch, preview, summary, checks, builtAt: now() },
+      };
+    }, `Build preview for feedback: ${claimed.item}`);
+    await updateJob(claimed, { state: 'ready', writtenAt: now(), result: undefined, writingAt: undefined, writeError: undefined, source: undefined });
+  } catch (error) {
+    if (error?.status === 404) {
+      await updateJob(claimed, { state: 'failed', error: 'The feedback item was deleted.', result: undefined, writingAt: undefined });
+    } else if (error instanceof StaleResult) {
+      await updateJob(claimed, { state: 'stale', error: 'The feedback changed while it was being built. Build again.', result: undefined, writingAt: undefined });
+    } else {
+      await updateJob(claimed, { writingAt: undefined, writeError: String(error?.message || error).slice(0, 200) });
+    }
+  }
+}
+
 let syncing;
 let lastSync = 0;
 
@@ -526,7 +926,7 @@ export async function syncJobs(deps) {
     for (const job of Object.values(jobs)) {
       if (!ACTIVE.has(job.state)) continue;
       try {
-        const followed = await follow(job);
+        const followed = await follow(deps, job);
         if (followed.state === 'writing') await writeBack(deps, followed);
       } catch (error) {
         console.error(`[feedback] automation sync: ${error.message}`);
@@ -557,7 +957,7 @@ export async function automationStatus(deps) {
   for (const job of Object.values(jobs)) {
     out[job.item] = { ...(out[job.item] || {}), [job.kind]: publicJob(job) };
   }
-  return { enabled: true, limits: { suggestBatch: MAX_SUGGEST_BATCH }, jobs: out };
+  return { enabled: true, builds: buildsEnabled(), limits: { suggestBatch: MAX_SUGGEST_BATCH, buildBatch: MAX_BUILD_BATCH }, jobs: out };
 }
 
 // Active jobs as runners, so /feedback shows its working frame.
@@ -565,12 +965,10 @@ export async function automationRunners() {
   if (!automationEnabled()) return [];
   const { jobs } = await readStore(storeFile());
   const active = Object.values(jobs).filter((job) => ACTIVE.has(job.state));
-  if (!active.length) return [];
-  return [{
-    items: active.map((job) => job.item.slice(0, 8)),
-    label: 'Generating suggestions',
-    startedAt: active.map((job) => job.createdAt).sort()[0],
-  }];
+  return [['suggest', 'Generating suggestions'], ['build', 'Building']].map(([kind, label]) => {
+    const mine = active.filter((job) => job.kind === kind);
+    return mine.length ? { items: mine.map((job) => job.item.slice(0, 8)), label, startedAt: mine.map((job) => job.createdAt).sort()[0] } : null;
+  }).filter(Boolean);
 }
 
 // GET /__feedback/internal/media/<sha256>: the screenshot of an active job, for the

@@ -1,9 +1,11 @@
-// Self-service suggestions end to end against a fake agent platform, with a
-// scratch feedback folder and job store (no git sync, no real platform).
+// Self-service suggestions and builds end to end against a fake agent platform,
+// with a scratch feedback folder, job store, preview folder and source clone
+// (no git sync, no real platform, nothing pushed).
 // Run: node --test scripts/feedback-automation.test.mjs
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +51,11 @@ let handleFeedbackRequest;
 let site;
 let base;
 
+// Candidate commits go to a scratch clone, never to this repository.
+const source = join(scratch, 'source.git');
+execFileSync('git', ['clone', '--quiet', '--bare', '--shared', process.cwd(), source]);
+const sh = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
+
 before(async () => {
   await new Promise((done) => platform.listen(0, '127.0.0.1', done));
   await writeFile(join(scratch, 'platform-token'), 'platform-fixture-token\n');
@@ -61,8 +68,10 @@ before(async () => {
     AGENT_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
     AGENT_PLATFORM_TOKEN_FILE: join(scratch, 'platform-token'),
     FEEDBACK_MEDIA_TOKEN_FILE: join(scratch, 'media-token'),
-    AUTOMATION_SOURCE_REPO: process.cwd(),
+    AUTOMATION_SOURCE_REPO: source,
     AUTOMATION_SYNC_MS: '0',
+    FEEDBACK_PREVIEW_DIR: join(scratch, 'previews'),
+    FEEDBACK_PREVIEW_ORIGIN: 'https://preview.example.test',
   });
   ({ handleFeedbackRequest } = await import('./feedback-server.mjs'));
   site = createServer((req, res) => handleFeedbackRequest(req, res).then((handled) => { if (!handled) { res.statusCode = 404; res.end(); } }));
@@ -298,4 +307,200 @@ test('with git sync the result is pushed; a failed push is retried without a sec
     process.env.FEEDBACK_DIR = saved.dir;
     process.env.FEEDBACK_GIT_SYNC = saved.sync;
   }
+});
+
+// ---- Build selected changes ----------------------------------------------------
+
+const OPTIONS = suggestions().options;
+const chosenEntry = (fields = {}) => addEntry({ title: 'Make the lineup banner smaller', proposals: { by: 'Claude (AI)', date: '2026-12-01T00:00:00Z', recommended: 'B', options: OPTIONS, chosen: 'B', chosenAt: '2026-12-01T00:01:00Z' }, ...fields });
+const build = (ids, options) => call('/__feedback/api/automation/build', { method: 'POST', body: { ids }, ...options });
+const PUBLIC_FILE = sh('ls-tree', '-r', '--name-only', 'HEAD', 'public/assets').split('\n')[0].replace(/^public\//, '');
+const PUBLIC_SHA = createHash('sha256').update(execFileSync('git', ['show', `HEAD:public/${PUBLIC_FILE}`], { cwd: source })).digest('hex');
+
+// What the platform returns for a finished build: changed files, patch, checks and the generated part of the site.
+async function buildResult(task, { damaged = false } = {}) {
+  const snapshot = JSON.parse(task.body.source);
+  const site = await mkdtemp(join(scratch, 'dist-'));
+  const generated = {
+    'index.html': '<a href="/lineup/">Line-up</a><img src="/assets/x.png" srcset="/a.png 1x, /b.png 2x"><a href="//cdn.example/x">x</a>',
+    'lineup/index.html': '<link rel="stylesheet" href="/_astro/a.css"><h1>Line-up</h1>',
+    '_astro/a.css': '.hero{background:url(/assets/hero.webp)}',
+  };
+  for (const [name, content] of Object.entries(generated)) {
+    await mkdir(join(site, name, '..'), { recursive: true });
+    await writeFile(join(site, name), content);
+  }
+  execFileSync('tar', ['-cJf', join(site, '..', `${task.runId}.tar.xz`), '-C', site, ...Object.keys(generated)]);
+  let archive = await readFile(join(site, '..', `${task.runId}.tar.xz`));
+  const archiveSha = createHash('sha256').update(archive).digest('hex');
+  if (damaged) archive = Buffer.concat([archive, Buffer.from('x')]);
+  const manifest = Object.fromEntries(Object.entries(generated).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]));
+  manifest[PUBLIC_FILE] = PUBLIC_SHA;
+  return {
+    item: snapshot.item.id, option: snapshot.option.key, revision: snapshot.revision, lockfile: snapshot.lockfile,
+    summary: 'The banner is smaller on phones.', repaired: false,
+    files: { 'src/pages/lineup/index.astro': '<main class="hero hero--small"/>\n' },
+    patch: '--- a/src/pages/lineup/index.astro\n+++ b/src/pages/lineup/index.astro\n',
+    checks: { check: { exit_code: 0, seconds: 12.1, output: '0 errors' }, build: { exit_code: 0, seconds: 4.2, output: 'Complete!' } },
+    preview: { archive: archive.toString('base64'), archive_sha256: archiveSha, manifest, public: [PUBLIC_FILE] },
+    usage: [{ model: 'gpt-6.1-sol', profile: 'codex-light' }],
+  };
+}
+const finish = async (task, options) => runs.set(task.runId, { status: 'completed', result: await buildResult(task, options) });
+
+test('build: the chosen option is claimed, built once and previewed; the item stays In progress', async () => {
+  const id = await chosenEntry();
+  const first = await (await build([id])).json();
+  assert.equal(first.results[0].created, true, JSON.stringify(first));
+  let entry = await readEntry(id);
+  assert.equal(entry.status, 'In progress');
+  assert.equal(entry.interpretation.text, 'Reading B.');
+  assert.equal(entry.build.option, 'B');
+  assert.match(entry.build.revision, /^[0-9a-f]{40}$/);
+  await status();
+  assert.equal(tasks.length, 1);
+  const { body } = tasks[0];
+  assert.equal(body.workflow, 'irie-feedback-build');
+  const snapshot = JSON.parse(body.source);
+  assert.equal(snapshot.option.key, 'B');
+  assert.equal(snapshot.option.implementation, 'Build B.');
+  assert.match(snapshot.lockfile, /^[0-9a-f]{64}$/);
+  assert.equal(snapshot.revision, entry.build.revision);
+  assert.ok(snapshot.files.reduce((sum, file) => sum + file.content.length, 0) <= 26000);
+  assert.equal(entry.build.key, tasks[0].key);
+
+  // A second click, from either view: the same job, nothing new sent.
+  const again = await (await build([id])).json();
+  assert.equal(again.results[0].created, false);
+  assert.equal(tasks.length, 1);
+  const runners = await (await call('/__feedback/api/runners')).json();
+  assert.ok(runners.runners.some((runner) => runner.label === 'Building' && runner.items.includes(id.slice(0, 8))));
+
+  await finish(tasks[0]);
+  const done = await status();
+  assert.equal(done.jobs[id].build.state, 'ready', JSON.stringify(done.jobs[id]));
+  entry = await readEntry(id);
+  const runId = tasks[0].runId;
+  assert.equal(entry.status, 'In progress');
+  assert.equal(entry.interpretation.commit, undefined);
+  assert.equal(entry.build.runId, runId);
+  assert.equal(entry.build.preview, `https://preview.example.test/${runId}/lineup/`);
+  assert.equal(entry.build.checks.check.passed, true);
+  assert.equal(entry.build.summary, 'The banner is smaller on phones.');
+  // The candidate commit: the changed file on top of the pinned revision, on a local branch.
+  assert.equal(sh('rev-parse', entry.build.branch), entry.build.candidate);
+  assert.equal(sh('rev-parse', `${entry.build.candidate}^`), entry.build.revision);
+  assert.equal(sh('show', `${entry.build.candidate}:src/pages/lineup/index.astro`), '<main class="hero hero--small"/>');
+  // The preview: links point into the run's folder; public files come from the revision.
+  const root = join(scratch, 'previews', runId);
+  const home = await readFile(join(root, 'index.html'), 'utf8');
+  assert.match(home, new RegExp(`href="/${runId}/lineup/"`));
+  assert.match(home, new RegExp(`srcset="/${runId}/a.png 1x, /${runId}/b.png 2x"`));
+  assert.match(home, /href="\/\/cdn.example\/x"/);
+  assert.match(await readFile(join(root, '_astro/a.css'), 'utf8'), new RegExp(`url\\(/${runId}/assets/hero.webp\\)`));
+  assert.equal(createHash('sha256').update(await readFile(join(root, PUBLIC_FILE))).digest('hex'), PUBLIC_SHA);
+  // Patch and check output are kept beside the job store.
+  assert.match(await readFile(join(scratch, 'builds', runId, 'patch.diff'), 'utf8'), /lineup\/index.astro/);
+  assert.equal(JSON.parse(await readFile(join(scratch, 'builds', runId, 'build.json'), 'utf8')).candidate, entry.build.candidate);
+
+  // Built now: a new click is refused; accepting stays with the tester.
+  assert.match((await (await build([id])).json()).results[0].error, /review the preview/);
+  assert.equal(tasks.length, 1);
+});
+
+test('build refusals: no choice, already built, closed; an older In progress item can still choose', async () => {
+  const unchosen = await addEntry({ proposals: { by: 'AI', recommended: 'A', options: OPTIONS } });
+  const none = await addEntry();
+  const committed = await chosenEntry({ status: 'In progress', interpretation: { text: 'Done before', commit: 'abc1234' } });
+  const closed = await chosenEntry({ status: 'Done' });
+  const out = await (await build([unchosen, none, committed])).json();
+  assert.match(out.results[0].error, /Choose an option first/);
+  assert.match(out.results[1].error, /Generate suggestions/);
+  assert.match(out.results[2].error, /Already built/);
+  assert.match((await (await build([closed])).json()).results[0].error, /new or in-progress/);
+  assert.equal((await build(Array.from({ length: 4 }, () => randomUUID()))).status, 400);
+  assert.equal((await build([unchosen], { origin: 'https://evil.example' })).status, 403);
+  assert.equal(tasks.length, 0);
+
+  // In progress from before self-service, with proposals but no choice: choose once, then build.
+  const legacy = await addEntry({ status: 'In progress', proposals: { by: 'AI', recommended: 'A', options: OPTIONS } });
+  assert.equal((await call(`/__feedback/api/entries/${legacy}/choose`, { method: 'POST', body: { option: 'C' } })).status, 200);
+  assert.equal((await call(`/__feedback/api/entries/${legacy}/choose`, { method: 'POST', body: { option: 'A' } })).status, 409);
+  const started = await (await build([legacy])).json();
+  assert.equal(started.results[0].created, true);
+  assert.equal((await readEntry(legacy)).build.option, 'C');
+  // In progress without proposals: suggestions can be generated for it.
+  const bare = await addEntry({ status: 'In progress' });
+  assert.equal((await (await suggest([bare])).json()).results[0].created, true);
+});
+
+test('builds wait their turn: one on the platform at a time', async () => {
+  const first = await chosenEntry();
+  const second = await chosenEntry();
+  const out = await (await build([first, second])).json();
+  assert.deepEqual(out.results.map((result) => result.job.state), ['queued', 'queued']);
+  await status();
+  assert.equal(tasks.length, 1);
+  assert.equal((await status()).jobs[second].build.state, 'queued');
+  await finish(tasks[0]);
+  await status();
+  assert.equal(tasks.length, 2);
+  await finish(tasks[1]);
+  const done = await status();
+  assert.equal(done.jobs[first].build.state, 'ready');
+  assert.equal(done.jobs[second].build.state, 'ready');
+});
+
+test('a failed build is reported, the item stays claimed, and a retry builds once', async () => {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  runs.set(tasks[0].runId, { status: 'failed', error: 'build_failed', result: { reason: 'astro check failed' } });
+  const failed = (await status()).jobs[id].build;
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error, /did not pass astro check/);
+  assert.equal((await readEntry(id)).status, 'In progress');
+  assert.equal((await readEntry(id)).build.preview, undefined);
+
+  const retry = await (await build([id])).json();
+  assert.equal(retry.results[0].created, true);
+  await status();
+  assert.equal(tasks.length, 2);
+  assert.notEqual(tasks[1].key, tasks[0].key);
+  assert.equal((await readEntry(id)).build.key, tasks[1].key);
+  await finish(tasks[1]);
+  assert.equal((await status()).jobs[id].build.state, 'ready');
+  assert.equal((await readEntry(id)).build.runId, tasks[1].runId);
+});
+
+test('an interrupted build writeback is retried without a second commit or preview', async () => {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  await finish(tasks[0]);
+  await chmod(join(dir, 'entries', `${id}.json`), 0o444);
+  await chmod(join(dir, 'entries'), 0o555);
+  try {
+    assert.equal((await status()).jobs[id].build.state, 'running');
+  } finally {
+    await chmod(join(dir, 'entries'), 0o755);
+    await chmod(join(dir, 'entries', `${id}.json`), 0o644);
+  }
+  const first = JSON.parse(await readFile(join(scratch, 'builds', tasks[0].runId, 'build.json'), 'utf8')).candidate;
+  assert.equal((await status()).jobs[id].build.state, 'ready');
+  const entry = await readEntry(id);
+  assert.equal(entry.build.candidate, first);
+  assert.equal(sh('for-each-ref', '--format=%(refname)', `refs/heads/feedback/${id.slice(0, 8)}-*`).split('\n').length, 1);
+  assert.equal(tasks.length, 1);
+});
+
+test('a damaged preview fails the build instead of serving it', async () => {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  await finish(tasks[0], { damaged: true });
+  const job = (await status()).jobs[id].build;
+  assert.equal(job.state, 'failed');
+  assert.match(job.error, /damaged/);
+  assert.deepEqual((await readdir(join(scratch, 'previews'))).filter((name) => !name.startsWith('.')).includes(tasks[0].runId), false);
 });

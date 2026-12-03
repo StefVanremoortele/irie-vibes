@@ -27,7 +27,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { micromark } from 'micromark';
 import {
-  AutomationError, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, parseIds, serveMedia, startSuggestions,
+  AutomationError, MAX_BUILD_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, parseIds, serveMedia,
+  startBuilds, startSuggestions,
 } from './feedback-automation.mjs';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
@@ -342,6 +343,9 @@ async function regenerateIndex(dir) {
     if (entry.interpretation?.text) {
       lines.push(`> **AI interpretation** (${entry.interpretation.by || 'AI'}${entry.interpretation.commit ? `, fixed in ${entry.interpretation.commit}` : ''}):`, ...entry.interpretation.text.split('\n').map((line) => `> ${line}`), '');
     }
+    if (entry.build?.preview) {
+      lines.push(`Build preview (option ${entry.build.option}, candidate ${String(entry.build.candidate || '').slice(0, 7)} on branch ${entry.build.branch} at ${String(entry.build.revision || '').slice(0, 7)}, not pushed): ${entry.build.preview}`, '');
+    }
     for (const comment of entry.comments || []) {
       lines.push(`> **${comment.author || 'Developer'}** (${comment.date}):`, ...comment.message.split('\n').map((line) => `> ${line.replace(/\]\(\/images\//g, '](./images/')}`), '');
     }
@@ -521,15 +525,18 @@ async function acceptChange(dir, id) {
 }
 
 // The tester picks which of the AI's proposed interpretations (entry.proposals,
-// written by the feedback-triage skill) matches what they meant. Can be changed
-// or cleared (`option: null`) until work starts (status New).
+// written by the feedback-triage skill or Generate suggestions) matches what
+// they meant. Can be changed or cleared (`option: null`) until work starts
+// (status New). An In progress item from before self-service that has proposals
+// but no choice (and no build) can get its choice once.
 async function chooseProposal(req, dir, id) {
   const { option } = await readJson(req);
   return updateEntry(dir, id, (entry) => {
     const options = Array.isArray(entry.proposals?.options) ? entry.proposals.options : [];
     if (!options.length) throw new HttpError(400, 'This feedback has no proposals.');
     if (option !== null && !options.some((item) => item.key === option)) throw new HttpError(400, 'Unknown option.');
-    if (entry.status !== 'New') throw new HttpError(409, 'Work on this item has started; the choice can no longer change.');
+    const legacy = entry.status === 'In progress' && !entry.proposals?.chosen && !entry.interpretation?.commit && !entry.build?.key && option !== null;
+    if (entry.status !== 'New' && !legacy) throw new HttpError(409, 'Work on this item has started; the choice can no longer change.');
     if (option === null) {
       const { chosen, chosenAt, ...proposals } = entry.proposals || {};
       return { ...entry, proposals };
@@ -558,6 +565,12 @@ async function handleApi(req, res, path) {
     checkOrigin(req);
     const ids = parseIds(await readJson(req), MAX_SUGGEST_BATCH);
     return send(res, 200, { results: await startSuggestions(automationDeps(dir), ids) });
+  }
+  if (path === '/__feedback/api/automation/build') {
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    checkOrigin(req);
+    const ids = parseIds(await readJson(req), MAX_BUILD_BATCH);
+    return send(res, 200, { results: await startBuilds(automationDeps(dir), ids) });
   }
   if (path === '/__feedback/api/notes') {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
