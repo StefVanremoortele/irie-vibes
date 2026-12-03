@@ -1,7 +1,7 @@
 import type { NavItem, Social } from './types';
 import siteData from '../../content/site.json';
 import homeData from '../../content/home.json';
-import { assetUrl } from '../lib/assets';
+import { assetUrl, existingAssetUrl } from '../lib/assets';
 
 const DEFAULT_THEME_COLOR = '#fabc4d';
 const DEFAULT_BACKGROUND = '#150e0e';
@@ -74,6 +74,10 @@ export const site = {
   volunteerUrl: siteData.volunteerUrl,
   // Menu button record animation; on unless switched off in the CMS (still respects reduced motion).
   menuAnimation: (siteData as { menuAnimation?: boolean }).menuAnimation !== false,
+  // Menu sound: played the first time per visit the menu opens; undefined when switched off or no file.
+  menuSound: (siteData as { menuSound?: boolean }).menuSound === true
+    ? existingAssetUrl((siteData as { menuSoundFile?: string }).menuSoundFile, 'Site settings → Menu sound')
+    : undefined,
   // Theme text colour (the gold accent); undefined keeps the design default from tokens.css.
   themeColor: themeColor((siteData as { themeColor?: string }).themeColor),
   // Page background; undefined keeps the design default from tokens.css.

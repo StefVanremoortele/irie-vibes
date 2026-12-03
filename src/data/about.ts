@@ -41,11 +41,20 @@ function toEdition(edition: EditionSource): Edition {
   };
 }
 
-/** Oldest first, so ‹ / › step to the previous / next year. */
-export const editions: Edition[] = (data.editions.items as EditionSource[])
-  .map(toEdition)
-  .filter((edition) => Number.isInteger(edition.year))
-  .sort((a, b) => a.year - b.year);
+/** The first entry per year in the CMS list; a repeated year is left out with a build warning. */
+function uniqueYears(list: Edition[]): Edition[] {
+  const seen = new Set<number>();
+  return list.filter((edition) => {
+    if (!seen.has(edition.year)) return seen.add(edition.year), true;
+    console.warn(`[about] About → Previous editions: ${edition.year} is in the list more than once; only the first one is shown.`);
+    return false;
+  });
+}
+
+/** Oldest first, so ‹ / › step to the previous / next year. Each year once. */
+export const editions: Edition[] = uniqueYears(
+  (data.editions.items as EditionSource[]).map(toEdition).filter((edition) => Number.isInteger(edition.year)),
+).sort((a, b) => a.year - b.year);
 
 /** Accordion — Irie shop (physical, on-site only). */
 export const shop = {

@@ -29,7 +29,7 @@ function canonicalHref(href: string): string {
     </div>
     <div class="hdr__bar">
       <div class="hdr__menu" data-menu>
-        <button type="button" class:list={['burger', { 'burger--image': site.assets.menuButton }]} aria-label="Open navigation" aria-expanded="false" aria-controls="menu" data-menu-toggle>
+        <button type="button" class:list={['burger', { 'burger--image': site.assets.menuButton }]} aria-label="Open navigation" aria-expanded="false" aria-controls="menu" data-menu-toggle data-menu-sound={site.menuSound}>
           {site.assets.menuButton ? (
             <img class="burger__img" src={site.assets.menuButton} alt="" />
           ) : (
@@ -402,9 +402,28 @@ function canonicalHref(href: string): string {
       if (!open && restoreFocus) toggle.focus();
     };
 
+    // Menu sound (Site settings): once per visit, the first time the menu opens. Loaded on first touch only.
+    const soundUrl = toggle.dataset.menuSound;
+    let sound: HTMLAudioElement | undefined;
+    const SOUND_KEY = 'iv-menu-sound-played';
+    const soundPlayed = () => { try { return sessionStorage.getItem(SOUND_KEY) === '1'; } catch { return false; } };
+    const loadSound = () => {
+      if (!soundUrl || sound || soundPlayed()) return;
+      sound = new Audio(soundUrl);
+      sound.preload = 'auto';
+      sound.volume = 0.8;
+    };
+    toggle.addEventListener('pointerdown', loadSound, { passive: true });
+
     toggle.addEventListener('click', (e) => {
       e.stopPropagation();
-      setOpen(drawer.hidden);
+      const opening = drawer.hidden;
+      setOpen(opening);
+      if (opening && soundUrl && !soundPlayed()) {
+        loadSound();
+        sound?.play().catch(() => {});
+        try { sessionStorage.setItem(SOUND_KEY, '1'); } catch { /* private mode: may play again */ }
+      }
     });
     overlay.addEventListener('click', () => setOpen(false, true));
     document.addEventListener('click', (e) => {
