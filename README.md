@@ -215,6 +215,11 @@ are rewritten into the run's folder) and a candidate commit on a local branch
 `feedback/<item>-<run>` in the `dev` checkout. A build pushes nothing. `build` then
 holds `runId`, `candidate`, `branch`, `preview`, `summary` and `checks`, and
 the patch and check output are kept in `builds/<run>/` beside the job store.
+Deleting a feedback item cancels its pending automation and removes its published
+previews once no other feedback item references them. Candidate commits and build
+records remain available for review. A late build result cannot restore the item
+or publish its preview.
+
 The item stays *In progress*: *Review preview*, then *Merge to development*,
 then *Accept change* (Done). A failed build shows its reason and *Try again*. An
 item with `interpretation.commit` is never rebuilt.

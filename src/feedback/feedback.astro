@@ -1228,11 +1228,11 @@ try {
       return;
     }
     if ('delete' in button.dataset) {
-      if (!confirm('Delete this feedback? This can’t be undone.')) return;
+      if (!confirm('Delete this feedback and any preview it owns? This can’t be undone.')) return;
       const removed = entry;
       const nextId = await leaveRow(id);
       await mutate(
-        () => fetch(`${API}/${id}`, { method: 'DELETE' }),
+        () => fetch(`${API}/${id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }),
         () => { entries = entries.filter((item) => item.id !== id); replyDraft.delete(id); selectedId = nextId; restoreDraft(); },
         () => { if (!entries.some((item) => item.id === id)) entries = [...entries, removed].sort((a, b) => b.createdAt.localeCompare(a.createdAt)); selectedId = id; },
         'Could not delete this feedback.',

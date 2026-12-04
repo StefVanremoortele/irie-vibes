@@ -18,11 +18,14 @@ const DIGEST = createHash('sha256').update(IMAGE).digest('hex');
 
 // ---- Fake platform: records tasks; run states are set by the tests ----------
 const tasks = [];
+const cancellations = [];
+let cancelFailures = 0;
+let beforeRunRead;
 const runs = new Map();
 const platform = createServer((req, res) => {
   const chunks = [];
   req.on('data', (chunk) => chunks.push(chunk));
-  req.on('end', () => {
+  req.on('end', async () => {
     const reply = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     if (req.headers.authorization !== 'Bearer platform-fixture-token') return reply(401, {});
     if (req.method === 'POST' && req.url === '/api/tasks') {
@@ -34,8 +37,20 @@ const platform = createServer((req, res) => {
       runs.set(runId, { status: 'queued' });
       return reply(201, { run_id: runId, created: true });
     }
+    const cancel = req.url.match(/^\/api\/runs\/([0-9a-f-]{36})\/cancel$/);
+    if (req.method === 'POST' && cancel && runs.has(cancel[1])) {
+      if (cancelFailures > 0) {
+        cancelFailures -= 1;
+        return reply(503, {});
+      }
+      cancellations.push(cancel[1]);
+      return reply(200, { cancel_requested: true });
+    }
     const match = req.url.match(/^\/api\/runs\/([0-9a-f-]{36})$/);
-    if (req.method === 'GET' && match && runs.has(match[1])) return reply(200, { id: match[1], ...runs.get(match[1]) });
+    if (req.method === 'GET' && match && runs.has(match[1])) {
+      await beforeRunRead?.(match[1]);
+      return reply(200, { id: match[1], ...runs.get(match[1]) });
+    }
     return reply(404, {});
   });
 });
@@ -93,6 +108,9 @@ after(async () => {
 
 beforeEach(async () => {
   tasks.length = 0;
+  cancellations.length = 0;
+  cancelFailures = 0;
+  beforeRunRead = undefined;
   runs.clear();
   await rm(dir, { recursive: true, force: true });
   await rm(join(scratch, 'automation.json'), { force: true });
@@ -592,4 +610,67 @@ test('merge refusals: not built, cross-site; a merge already on dev is only reco
   assert.deepEqual(body.results[0], { id, commit: entry.build.candidate, created: false });
   assert.equal(rsh('rev-parse', 'refs/heads/dev'), entry.build.candidate);
   assert.equal((await readEntry(id)).interpretation.commit, entry.build.candidate);
+});
+
+
+const deleteItem = (id, options) => call(`/__feedback/api/entries/${id}`, { method: 'DELETE', body: {}, ...options });
+const previewFile = (run) => join(scratch, 'previews', run, 'index.html');
+
+test('delete removes previews after the last reference, keeps evidence, and is safe to repeat', async () => {
+  const { id, entry } = await builtItem();
+  const run = entry.build.runId;
+  const shared = await addEntry({ build: entry.build });
+  const olderRun = randomUUID();
+  await mkdir(join(scratch, 'previews', olderRun), { recursive: true });
+  await writeFile(previewFile(olderRun), 'Old preview');
+  await mkdir(join(scratch, 'builds', olderRun), { recursive: true });
+  await writeFile(join(scratch, 'builds', olderRun, 'build.json'), JSON.stringify({ item: id }));
+  assert.equal((await deleteItem(id, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await deleteItem(id)).status, 200);
+  assert.equal((await deleteItem(id)).status, 200);
+  await assert.rejects(readEntry(id), { code: 'ENOENT' });
+  await assert.rejects(stat(join(dir, 'images', id)), { code: 'ENOENT' });
+  await assert.rejects(stat(previewFile(olderRun)), { code: 'ENOENT' });
+  await stat(previewFile(run));
+  assert.equal((await deleteItem(shared)).status, 200);
+  await assert.rejects(stat(previewFile(run)), { code: 'ENOENT' });
+  await stat(join(scratch, 'builds', run, 'patch.diff'));
+});
+
+test('delete cancels an active build with retry and removes a queued build before submission', async () => {
+  const active = await chosenEntry();
+  const queued = await chosenEntry();
+  await build([active, queued]);
+  await status();
+  assert.equal(tasks.length, 1);
+  assert.equal((await deleteItem(queued)).status, 200);
+  cancelFailures = 1;
+  assert.equal((await deleteItem(active)).status, 200);
+  await status();
+  await status();
+  assert.deepEqual(cancellations, [tasks[0].runId]);
+  assert.equal(tasks.length, 1);
+});
+
+test('a completed result arriving after deletion cannot publish or restore the item', async () => {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  await finish(tasks[0]);
+  let resume;
+  const wait = new Promise((resolve) => { resume = resolve; });
+  let reading;
+  const started = new Promise((resolve) => { reading = resolve; });
+  beforeRunRead = async () => { reading(); await wait; };
+  const poll = status();
+  try {
+    await started;
+    assert.equal((await deleteItem(id)).status, 200);
+  } finally {
+    resume();
+  }
+  await poll;
+  await status();
+  await assert.rejects(stat(previewFile(tasks[0].runId)), { code: 'ENOENT' });
+  await assert.rejects(readEntry(id), { code: 'ENOENT' });
 });

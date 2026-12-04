@@ -28,7 +28,7 @@ import { promisify } from 'node:util';
 import { micromark } from 'micromark';
 import {
   AutomationError, MAX_BUILD_BATCH, MAX_MERGE_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, mergeBuilds,
-  parseIds, serveMedia, startBuilds, startSuggestions,
+  beginDeletion, ensureSync, parseIds, recordDeletionCleanup, removeDeletedPreviews, serveMedia, startBuilds, startSuggestions, syncJobs,
 } from './feedback-automation.mjs';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
@@ -488,11 +488,38 @@ function commitEntry(dir, id, change, message) {
   return task;
 }
 
+function deleteEntry(dir, id) {
+  const file = entryFile(dir, id);
+  const task = gitQueue.then(async () => {
+    const sync = gitSyncEnabled(dir);
+    if (sync) await pull(dir);
+    const entry = await readEntry(file).catch((error) => {
+      if (error.status !== 404) throw error;
+      return null;
+    });
+    const deletion = await beginDeletion(id, entry);
+    if (!deletion.pending) return;
+    await rm(file, { force: true });
+    await rm(join(dir, 'images', id), { recursive: true, force: true });
+    await regenerateIndex(dir);
+    if (sync) await commitAndPush(dir, `Delete feedback: ${id}`);
+    await removeDeletedPreviews(id, deletion.runs, await listEntries(dir));
+    await recordDeletionCleanup(id);
+  });
+  gitQueue = task.catch(() => {});
+  return task;
+}
+
+export function startFeedbackSync() {
+  ensureSync(automationDeps(feedbackDir()));
+}
+
 function automationDeps(dir) {
   return {
     dir,
     pullLatest: async () => { if (gitSyncEnabled(dir)) await queueGit(dir, pull); },
     readEntry: (id) => readEntry(entryFile(dir, id)),
+    deleteEntry: (id) => deleteEntry(dir, id),
     commitEntry: (id, change, message) => commitEntry(dir, id, change, message),
   };
 }
@@ -605,13 +632,13 @@ async function handleApi(req, res, path) {
 
   const deleteMatch = path.match(/^\/__feedback\/api\/entries\/([^/]+)$/);
   if (deleteMatch && req.method === 'DELETE') {
-    const file = entryFile(dir, deleteMatch[1]);
-    const entry = await readEntry(file);
-    await rm(file);
-    await rm(join(dir, 'images', entry.id), { recursive: true, force: true });
-    await regenerateIndex(dir);
-    publish(dir, `Delete feedback: ${entry.message.split('\n')[0].slice(0, 60)}`);
-    return send(res, 200, { deleted: entry.id });
+    checkOrigin(req);
+    const id = deleteMatch[1];
+    const deps = automationDeps(dir);
+    ensureSync(deps);
+    await deps.deleteEntry(id);
+    void syncJobs(deps).catch((error) => console.error(`[feedback] automation sync: ${error.message}`));
+    return send(res, 200, { deleted: id });
   }
 
   throw new HttpError(404, 'Not found.');

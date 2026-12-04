@@ -99,9 +99,10 @@ function storeFile() {
 async function readStore(file) {
   try {
     const data = JSON.parse(await readFile(file, 'utf8'));
-    return { jobs: data.jobs && typeof data.jobs === 'object' ? data.jobs : {}, seq: data.seq && typeof data.seq === 'object' ? data.seq : {}, days: data.days && typeof data.days === 'object' ? data.days : {} };
-  } catch {
-    return { jobs: {}, seq: {}, days: {} };
+    return { jobs: data.jobs && typeof data.jobs === 'object' ? data.jobs : {}, seq: data.seq && typeof data.seq === 'object' ? data.seq : {}, days: data.days && typeof data.days === 'object' ? data.days : {}, deletions: data.deletions || {} };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return { jobs: {}, seq: {}, days: {}, deletions: {} };
   }
 }
 
@@ -459,6 +460,7 @@ export async function startSuggestions(deps, ids) {
     }
     const digest = suggestDigest(entry);
     const claimed = await withStore((data) => {
+      if (data.deletions[id]) return { error: 'The feedback item was deleted.' };
       const existing = data.jobs[jobKey(id, 'suggest')];
       if (existing && ACTIVE.has(existing.state)) return { job: existing, created: false };
       const day = now().slice(0, 10);
@@ -519,6 +521,7 @@ export async function startBuilds(deps, ids) {
       continue;
     }
     const claimed = await withStore((data) => {
+      if (data.deletions[id]) return { error: 'The feedback item was deleted.' };
       const existing = data.jobs[jobKey(id, 'build')];
       if (existing && ACTIVE.has(existing.state)) return { job: existing, created: false };
       const day = now().slice(0, 10);
@@ -551,7 +554,8 @@ export async function startBuilds(deps, ids) {
 // option's interpretation, and `build` binds it to this job (key, option, revision).
 async function claimItem(deps, job) {
   try {
-    await deps.commitEntry(job.item, (entry) => {
+    await deps.commitEntry(job.item, async (entry) => {
+      await requireLiveItem(job.item);
       if (entry.build?.key === job.key && entry.status === 'In progress') return null; // claimed before; only the push is retried
       if (entry.interpretation?.commit) throw new StaleResult('This feedback was built in the meantime.');
       if (entry.proposals?.chosen !== job.option || buildDigest(entry) !== job.inputDigest) throw new StaleResult('The feedback or the choice changed. Build again.');
@@ -591,11 +595,7 @@ async function sendWaiting(job) {
 async function submit(job) {
   let response;
   try {
-    response = await platformRequest('POST', '/api/tasks', {
-      workflow: WORKFLOWS[job.kind],
-      objective: job.kind === 'build' ? `Irie Vibes build ${job.item.slice(0, 8)} option ${job.option}` : `Irie Vibes feedback ${job.item.slice(0, 8)}`,
-      source: job.source,
-    }, job.key);
+    response = await submitRequest(job);
   } catch {
     return updateJob(job, { error: '' }); // stays "submitting"; the next sync retries with the same key
   }
@@ -605,11 +605,92 @@ async function submit(job) {
   return updateJob(job, { state: 'failed', error: response.status === 403 ? 'The agent platform refused this job.' : 'The agent platform did not accept the job.', source: undefined });
 }
 
+function submitRequest(job) {
+  return platformRequest('POST', '/api/tasks', {
+    workflow: WORKFLOWS[job.kind],
+    objective: job.kind === 'build' ? `Irie Vibes build ${job.item.slice(0, 8)} option ${job.option}` : `Irie Vibes feedback ${job.item.slice(0, 8)}`,
+    source: job.source,
+  }, job.key);
+}
+
+// Save deletion before touching the repo so other processes stop starting,
+// following, or publishing jobs for this item, including after a restart.
+export async function beginDeletion(id, entry) {
+  return withStore((data) => {
+    if (data.deletions[id]) return data.deletions[id];
+    if (!entry) throw new AutomationError(404, 'Feedback entry not found.');
+    const jobs = ['build', 'suggest'].map((kind) => data.jobs[jobKey(id, kind)]).filter(Boolean);
+    const cancel = jobs.filter((job) => job.state === 'submitting'
+      || (job.state === 'running' && ID.test(job.runId)));
+    const build = jobs.find((job) => job.kind === 'build');
+    const deletion = {
+      pending: true,
+      runs: [...new Set([entry.build?.runId, build?.runId].filter((id) => ID.test(id)))],
+      cancel,
+    };
+    data.deletions[id] = deletion;
+    for (const job of jobs) delete data.jobs[jobKey(id, job.kind)];
+    return deletion;
+  });
+}
+
+export async function removeDeletedPreviews(id, runs, remainingEntries) {
+  if (!process.env.FEEDBACK_PREVIEW_DIR) return;
+  const root = previewRoot();
+  const directories = await readdir(root, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const retained = new Set(remainingEntries.map((entry) => entry.build?.runId));
+  for (const directory of directories) {
+    const runId = directory.name;
+    if (!directory.isDirectory() || !ID.test(runId) || retained.has(runId)) continue;
+    // Older builds can still have a published preview after a retry replaced
+    // the latest build record. Their evidence records the owning item.
+    if (!runs.includes(runId)) {
+      let evidence;
+      try {
+        evidence = JSON.parse(await readFile(join(buildsDir(), runId, 'build.json'), 'utf8'));
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        throw error;
+      }
+      if (evidence.item !== id) continue;
+    }
+    await rm(join(root, runId), { recursive: true, force: true });
+  }
+}
+
+export async function recordDeletionCleanup(id) {
+  await withStore((data) => {
+    const deletion = data.deletions[id];
+    if (deletion.cancel?.length) deletion.repoDeleted = true;
+    else data.deletions[id] = { pending: false };
+  });
+}
+
+async function finishDeletion(deps, id, deletion) {
+  if (!deletion.repoDeleted) await deps.deleteEntry(id);
+  for (const job of deletion.cancel) {
+    let runId = job.runId;
+    if (!runId) {
+      // The first submission may have reached the platform before the process
+      // recorded its run ID. The same key retrieves that run after a lost reply.
+      const response = await submitRequest(job);
+      runId = response.body.run_id;
+      if (![200, 201].includes(response.status) || !ID.test(runId)) return;
+    }
+    const response = await platformRequest('POST', `/api/runs/${runId}/cancel`);
+    if (response.status !== 200 && response.status !== 404) return;
+  }
+  await withStore((data) => { data.deletions[id] = { pending: false }; });
+}
+
 // Applies `fields` to the stored job, if it is still the same job (same key).
 async function updateJob(job, fields) {
   return withStore((data) => {
     const current = data.jobs[jobKey(job.item, job.kind)];
-    if (!current || current.key !== job.key) return job;
+    if (!current || current.key !== job.key) return { ...job, state: 'deleted' };
     Object.assign(current, fields, { updatedAt: now() });
     for (const [name, value] of Object.entries(current)) if (value === undefined) delete current[name];
     return current;
@@ -674,6 +755,10 @@ async function follow(deps, job) {
 }
 
 class StaleResult extends Error {}
+
+async function requireLiveItem(id) {
+  if ((await readStore(storeFile())).deletions[id]) throw new StaleResult('The feedback item was deleted.');
+}
 class BuildResultError extends Error {}
 
 // ---- Build results: preview, candidate commit, retained evidence ----------------
@@ -757,11 +842,12 @@ async function unpackPreview(job, preview) {
       if (kind) await writeFile(path, rebase(data.toString('utf8'), prefix, kind));
     }
     await run('chmod', ['-R', 'a+rX,go-w', site]);
-    try {
-      await rename(site, target);
-    } catch (error) {
-      if (!(await exists(target))) throw error; // the other server unpacked it first
-    }
+    const published = await withStore(async (data) => {
+      if (data.deletions[job.item]) return false;
+      if (!(await exists(target))) await rename(site, target);
+      return true;
+    });
+    if (!published) throw new StaleResult();
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -851,6 +937,7 @@ async function collect(job, result) {
       result: { candidate, branch, preview: `${origin}/${claimed.runId}${page}`, summary: String(result.summary || '').slice(0, 1200), checks: checkSummary(result.checks) },
     });
   } catch (error) {
+    if (error instanceof StaleResult) return { ...claimed, state: 'deleted' };
     if (error instanceof BuildResultError) {
       return updateJob(claimed, { state: 'failed', error: error.message, collector: undefined, collectingAt: undefined, source: undefined });
     }
@@ -876,7 +963,8 @@ async function writeBack(deps, job) {
   if (claimed.kind === 'build') return writeBuild(deps, claimed);
   const { suggestions, model, revision } = claimed.result;
   try {
-    await deps.commitEntry(claimed.item, (entry) => {
+    await deps.commitEntry(claimed.item, async (entry) => {
+      await requireLiveItem(claimed.item);
       if (entry.proposals?.runId === claimed.runId) return null; // written before; only the push is retried
       if (suggestDigest(entry) !== claimed.inputDigest) throw new StaleResult();
       return {
@@ -903,7 +991,8 @@ async function writeBack(deps, job) {
 async function writeBuild(deps, claimed) {
   const { candidate, branch, preview, summary, checks } = claimed.result;
   try {
-    await deps.commitEntry(claimed.item, (entry) => {
+    await deps.commitEntry(claimed.item, async (entry) => {
+      await requireLiveItem(claimed.item);
       if (entry.build?.runId === claimed.runId && entry.build?.preview) return null; // written before; only the push is retried
       if (entry.build?.key !== claimed.key || entry.proposals?.chosen !== claimed.option || entry.interpretation?.commit) throw new StaleResult();
       return {
@@ -1065,7 +1154,15 @@ export async function syncJobs(deps) {
   if (syncing) return syncing;
   lastSync = Date.now();
   syncing = (async () => {
-    const { jobs } = await readStore(storeFile());
+    const { jobs, deletions } = await readStore(storeFile());
+    for (const [id, deletion] of Object.entries(deletions)) {
+      if (!deletion.pending) continue;
+      try {
+        await finishDeletion(deps, id, deletion);
+      } catch (error) {
+        console.error(`[feedback] cleanup ${id.slice(0, 8)}: ${error.message}`);
+      }
+    }
     for (const job of Object.values(jobs)) {
       if (!ACTIVE.has(job.state)) continue;
       try {
@@ -1083,8 +1180,7 @@ let timer;
 export function ensureSync(deps) {
   if (timer || !automationEnabled()) return;
   timer = setInterval(async () => {
-    const { jobs } = await readStore(storeFile());
-    if (Object.values(jobs).some((job) => ACTIVE.has(job.state))) void syncJobs(deps);
+    void syncJobs(deps).catch((error) => console.error(`[feedback] automation sync: ${error.message}`));
   }, 10000);
   timer.unref?.();
 }

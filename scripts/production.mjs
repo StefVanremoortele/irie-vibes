@@ -23,7 +23,7 @@ import { createServer, request } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { handleFeedbackRequest } from './feedback-server.mjs';
+import { handleFeedbackRequest, startFeedbackSync } from './feedback-server.mjs';
 
 const run = promisify(execFile);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -303,6 +303,7 @@ try {
   startPreview();
 }
 front.listen(port, host, () => {
+  startFeedbackSync();
   log(`Serving on http://${host}:${port}, checking upstream every ${interval / 1000}s.`);
   log(webhookSecret ? `Deploy webhook enabled at POST ${WEBHOOK_PATH}.` : 'DEPLOY_WEBHOOK_SECRET not set; deploy webhook disabled.');
 });
