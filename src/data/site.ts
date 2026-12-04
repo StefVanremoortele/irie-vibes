@@ -4,8 +4,8 @@ import homeData from '../../content/home.json';
 import { assetUrl, existingAssetUrl } from '../lib/assets';
 
 const DEFAULT_THEME_COLOR = '#fabc4d';
-const DEFAULT_BACKGROUND = '#150e0e';
-const BODY_TEXT = '#f6ead6';
+const DEFAULT_BACKGROUND = '#101510';
+const BODY_TEXT = '#dfe4db';
 
 /** WCAG relative luminance of a #rrggbb colour. */
 function luminance(hex: string): number {
