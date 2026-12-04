@@ -66,6 +66,15 @@ const SENT = new Set(['submitting', 'running', 'collecting', 'writing']);
 const WORKFLOWS = { suggest: SUGGEST_WORKFLOW, build: BUILD_WORKFLOW };
 const EDIT_PATH = /^(?:src|content)\/[A-Za-z0-9_.[\]/-]{1,180}\.(?:astro|ts|js|mjs|css|json|md|yml|yaml|svg)$/;
 const WRITE_CLAIM_MS = 2 * 60 * 1000;
+// A build sends the site's own source; the platform picks the files the change needs from it.
+const BUILD_FILES_CAP = 300000;
+const BUILD_FILE_CAP = 60000;
+const BUILD_SOURCE_CAP = 390000;
+// Not part of the site: the feedback tool itself and generated data.
+const SITE_SKIP = /^(?:src\/feedback\/|src\/integrations\/feedback\.ts$|src\/pages\/feedback(?:\/|\.astro$)|src\/data\/generated\/)/;
+const HISTORY_MAX = 20;
+const UNDO_EDITS = 40;
+const UNDO_FIND = 18000;
 const FILE_CAP = 8000;
 const FILES_CAP = 22000;
 const IMAGE_TYPES = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -153,6 +162,7 @@ export function publicJob(job) {
     ...(job.error ? { error: job.error } : {}),
     ...(job.mode ? { mode: job.mode } : {}),
     ...(job.option ? { option: job.option } : {}),
+    ...(job.code ? { code: job.code } : {}),
   };
 }
 
@@ -287,6 +297,152 @@ async function relevantFiles(repo, revision, entry, { fileCap = FILE_CAP, filesC
   return files;
 }
 
+// Blob contents for many objects in one git call, as text.
+function catBlobs(repo, objects) {
+  return new Promise((done, reject) => {
+    const child = spawn('git', ['cat-file', '--batch'], { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = [];
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`git cat-file exited ${code}`));
+      const data = Buffer.concat(out);
+      const texts = [];
+      let at = 0;
+      for (let index = 0; index < objects.length; index += 1) {
+        const end = data.indexOf(10, at);
+        const [, type, size] = data.subarray(at, end).toString('utf8').split(' ');
+        if (type !== 'blob') return reject(new Error('not a blob'));
+        texts.push(data.subarray(end + 1, end + 1 + Number(size)).toString('utf8'));
+        at = end + 1 + Number(size) + 1;
+      }
+      done(texts);
+    });
+    child.stdin.end(`${objects.join('\n')}\n`);
+  });
+}
+
+/** Every site source file at `revision` a build may read or change: [{ path, text }]. */
+async function siteFiles(repo, revision) {
+  const { stdout } = await git(repo, 'ls-tree', '-r', revision, '--', 'src', 'content');
+  const listed = stdout.split('\n').filter(Boolean).map((line) => {
+    const [meta, path] = line.split('\t');
+    const [, type, sha] = meta.split(' ');
+    return { path, type, sha };
+  }).filter((file) => file.type === 'blob' && EDIT_PATH.test(file.path) && !SITE_SKIP.test(file.path));
+  const texts = await catBlobs(repo, listed.map((file) => file.sha));
+  return listed.map((file, index) => ({ path: file.path, text: texts[index] }));
+}
+
+/** Recent changes to the site on `revision`, newest first, so a suggestion can offer to undo one. */
+export async function recentChanges(repo, revision, max = HISTORY_MAX) {
+  const { stdout } = await git(repo, 'log', '--no-merges', '-n', '80', '--since=150.days', '--format=%x1e%H%x1f%cs%x1f%s',
+    '--name-only', revision, '--', 'src', 'content');
+  const changes = [];
+  for (const record of stdout.split('\x1e').slice(1)) {
+    const [head, ...rest] = record.split('\n');
+    const [sha, date, subject] = head.split('\x1f');
+    const files = rest.map((line) => line.trim()).filter((path) => path && !SITE_SKIP.test(path));
+    if (!files.length || !/^[0-9a-f]{40}$/.test(sha)) continue;
+    changes.push({ id: sha.slice(0, 12), date, subject: (subject || '(no message)').slice(0, 160), files: files.slice(0, 6), more: Math.max(0, files.length - 6) });
+    if (changes.length >= max) break;
+  }
+  return changes;
+}
+
+// Find/replace edits that turn `before` into `after`: one span per file when it is small enough, else git's hunks.
+function spanEdit(path, before, after) {
+  const a = before.split(/(?<=\n)/);
+  const b = after.split(/(?<=\n)/);
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1;
+  for (let context = 1; context <= 12; context += 1) {
+    const from = Math.max(0, start - context);
+    const find = a.slice(from, a.length - Math.max(0, end - context)).join('');
+    const replace = b.slice(from, b.length - Math.max(0, end - context)).join('');
+    if (find.length > UNDO_FIND || replace.length > UNDO_FIND) return null;
+    if (find && before.split(find).length === 2) return { path, find, replace };
+  }
+  return null;
+}
+
+async function hunkEdits(repo, revision, tree, path, before) {
+  const { stdout } = await git(repo, 'diff', '--no-color', '--no-renames', '-U3', revision, tree, '--', path);
+  const edits = [];
+  let current = null;
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('@@')) {
+      current = { path, find: '', replace: '' };
+      edits.push(current);
+    } else if (current && line.startsWith('\\')) {
+      // "\ No newline at end of file": the previous line had no newline on its side(s).
+      const last = current.lastKind;
+      if (last !== '+') current.find = current.find.replace(/\n$/, '');
+      if (last !== '-') current.replace = current.replace.replace(/\n$/, '');
+    } else if (current && /^[ +-]/.test(line)) {
+      const kind = line[0];
+      const text = `${line.slice(1)}\n`;
+      if (kind !== '+') current.find += text;
+      if (kind !== '-') current.replace += text;
+      current.lastKind = kind;
+    }
+  }
+  let text = before;
+  for (const edit of edits) {
+    delete edit.lastKind;
+    if (!edit.find || edit.find.length > 20000 || edit.replace.length > 20000 || text.split(edit.find).length !== 2) return null;
+    text = text.replace(edit.find, () => edit.replace);
+  }
+  return edits;
+}
+
+/** The undo of one earlier commit on top of `revision`, as worker edits. Throws AutomationError with a tester-facing reason. */
+export async function undoSnapshot(repo, revision, commit) {
+  const unavailable = (reason) => new AutomationError(409, `${reason} Pick another option, or leave it to the developer.`);
+  const parents = (await git(repo, 'rev-list', '--parents', '-n', '1', commit).catch(() => ({ stdout: '' }))).stdout.trim().split(' ').slice(1);
+  if (parents.length !== 1) throw unavailable('This change cannot be undone automatically.');
+  if (!(await git(repo, 'merge-base', '--is-ancestor', commit, revision).then(() => true, () => false))) throw unavailable('This change is not on the test site.');
+  const [date, subject] = (await git(repo, 'log', '-1', '--format=%cs%x1f%s', commit)).stdout.trim().split('\x1f');
+  let tree;
+  try {
+    tree = (await git(repo, 'merge-tree', '--write-tree', `--merge-base=${commit}`, revision, parents[0])).stdout.split('\n')[0].trim();
+  } catch (error) {
+    if (error.code === 1) throw unavailable('Later changes touch the same lines, so this change cannot be undone automatically.');
+    throw error;
+  }
+  const changes = (await git(repo, 'diff', '--name-status', '--no-renames', revision, tree)).stdout.split('\n').filter(Boolean).map((line) => line.split('\t'));
+  if (!changes.length) throw unavailable('This change is already undone.');
+  const show = async (ref, path) => (await git(repo, 'show', `${ref}:${path}`)).stdout;
+  const edits = [];
+  const skipped = [];
+  for (const [status, path] of changes) {
+    if (/^[^/]+\.md$/.test(path)) {
+      skipped.push(path); // developer notes such as README.md stay as they are
+      continue;
+    }
+    if (!EDIT_PATH.test(path) || SITE_SKIP.test(path)) throw unavailable(`Undoing it would also change ${path}, which a build cannot change.`);
+    if (status === 'D') throw unavailable(`Undoing it would remove ${path}, which a build cannot do.`);
+    const after = await show(tree, path);
+    if (status === 'A') {
+      if (after.length > BUILD_FILE_CAP) throw unavailable('This change is too large to undo automatically.');
+      edits.push({ path, content: after });
+      continue;
+    }
+    const before = await show(revision, path);
+    const span = spanEdit(path, before, after);
+    const pieces = span ? [span] : await hunkEdits(repo, revision, tree, path, before);
+    if (!pieces) throw unavailable(`${path} changed too much to undo automatically.`);
+    edits.push(...pieces);
+  }
+  if (!edits.length) throw unavailable('This change only touched developer notes.');
+  if (edits.length > UNDO_EDITS || JSON.stringify(edits).length > 140000) throw unavailable('This change is too large to undo automatically.');
+  const files = new Set(edits.map((edit) => edit.path)).size;
+  const summary = `Undoes the change “${subject.slice(0, 150)}” from ${date}: the ${files === 1 ? 'file it changed is' : `${files} files it changed are`} back as before, and later changes stay.`;
+  return { commit, subject: subject.slice(0, 200), summary, edits, skipped: skipped.slice(0, 20) };
+}
+
 async function screenshot(dir, entry) {
   const image = (entry.images || []).find((item) => IMAGE_TYPES.has(extname(item.name || '').toLowerCase()));
   if (!image) return {};
@@ -338,7 +494,10 @@ export async function buildSnapshot(dir, entry) {
   const item = snapshotItem(entry);
   const { imageSha256, imagePath } = await screenshot(dir, entry);
   const previous = (entry.proposals?.options || []).map((option) => text(option?.title, 120)).filter(Boolean).slice(0, 3);
-  const snapshot = { item, revision, vision, files, image_sha256: imageSha256 || null, ...(previous.length ? { previous_options: previous } : {}) };
+  const history = await recentChanges(repo, revision).catch(() => []);
+  const snapshot = {
+    item, revision, vision, files, image_sha256: imageSha256 || null, ...(previous.length ? { previous_options: previous } : {}), ...(history.length ? { history } : {}),
+  };
   return { snapshot, imagePath, revision };
 }
 
@@ -352,6 +511,7 @@ export function chosenOption(entry) {
     title: clean(option.title, 80),
     interpretation: clean(option.interpretation, 700),
     implementation: clean(option.implementation || option.interpretation, 1400),
+    ...(/^[0-9a-f]{40}$/.test(option.undo?.commit || '') ? { undo: option.undo.commit } : {}),
   };
   return chosen.title.length >= 2 && chosen.interpretation.length >= 5 && chosen.implementation.length >= 5 ? chosen : undefined;
 }
@@ -361,8 +521,24 @@ export async function buildBuildSnapshot(entry, option) {
   const revision = (await git(repo, 'rev-parse', 'HEAD')).stdout.trim();
   const vision = (await git(repo, 'show', `${revision}:VISION.md`)).stdout.slice(0, 7000);
   const lockfile = sha256((await run('git', ['show', `${revision}:package-lock.json`], { cwd: repo, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 })).stdout);
-  const files = await relevantFiles(repo, revision, entry, { fileCap: 14000, filesCap: 26000, max: 10 });
-  return { snapshot: { item: snapshotItem(entry), option, revision, lockfile, vision, files }, revision, lockfile };
+  if (option.undo) {
+    const undo = await undoSnapshot(repo, revision, option.undo);
+    return { snapshot: { item: snapshotItem(entry), option, revision, lockfile, vision, files: [], undo }, revision, lockfile };
+  }
+  // The page's own files first (the focus), then the rest of the site's code, then its content, within the cap.
+  const focus = (await relevantFiles(repo, revision, entry, { fileCap: BUILD_FILE_CAP, filesCap: BUILD_FILES_CAP, max: 10 })).map((file) => file.path);
+  const site = await siteFiles(repo, revision);
+  const rank = (path) => (focus.includes(path) ? focus.indexOf(path) : path.startsWith('src/') ? 100 : 200);
+  const files = [];
+  let total = 0;
+  for (const file of [...site].sort((a, b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path))) {
+    const piece = clip(file.text, BUILD_FILE_CAP);
+    if (total + piece.content.length > BUILD_FILES_CAP) continue;
+    total += piece.content.length;
+    files.push({ path: file.path, ...piece });
+  }
+  const sent = new Set(files.map((file) => file.path));
+  return { snapshot: { item: snapshotItem(entry), option, revision, lockfile, vision, files, focus: focus.filter((path) => sent.has(path)) }, revision, lockfile };
 }
 
 // ---- Eligibility and the input digest ---------------------------------------
@@ -381,6 +557,7 @@ export function suggestBlocker(entry) {
 // Why the chosen option of an item can't be built now, or '' when it can.
 export function buildBlocker(entry) {
   if (entry.interpretation?.commit) return 'Already built.';
+  if (entry.build?.handoff) return 'Left to the developer.';
   if (!['New', 'In progress'].includes(entry.status)) return 'Only new or in-progress feedback can be built.';
   if (!hasOptions(entry)) return 'Generate suggestions and choose one first.';
   if (!entry.proposals?.chosen) return 'Choose an option first.';
@@ -514,9 +691,16 @@ export async function startBuilds(deps, ids) {
       continue;
     }
     const option = chosenOption(entry);
-    const built = await buildBuildSnapshot(entry, option);
+    let built;
+    try {
+      built = await buildBuildSnapshot(entry, option);
+    } catch (error) {
+      if (!(error instanceof AutomationError)) throw error;
+      results.push({ id, error: error.message });
+      continue;
+    }
     const source = JSON.stringify(built.snapshot);
-    if (source.length > 60000) {
+    if (source.length > BUILD_SOURCE_CAP) {
       results.push({ id, error: 'This feedback is too long to build automatically.' });
       continue;
     }
@@ -564,7 +748,9 @@ async function claimItem(deps, job) {
       return {
         ...entry,
         status: 'In progress',
-        interpretation: entry.interpretation?.text ? entry.interpretation : { text: option.interpretation, by: job.by, date: now() },
+        // A new choice after an option that could not be built gets the new reading; a hand-written one stays.
+        interpretation: entry.interpretation?.text && !(entry.build?.option && entry.build.option !== job.option)
+          ? entry.interpretation : { text: option.interpretation, by: job.by, date: now() },
         build: { key: job.key, option: job.option, revision: job.revision, requestedAt: now() },
       };
     }, `Build feedback: ${job.item} (option ${job.option})`);
@@ -706,12 +892,12 @@ function suggestionsValid(value) {
   return value && typeof value.title === 'string' && ['A', 'B', 'C'].includes(value.recommended) && Array.isArray(options)
     && options.length === 3 && options.every((option, index) => option?.key === 'ABC'[index]
       && ['title', 'interpretation', 'implementation', 'vision'].every((name) => typeof option[name] === 'string' && option[name].length <= 1500)
-      && ['S', 'M', 'L'].includes(option.effort));
+      && ['S', 'M', 'L'].includes(option.effort) && (option.undo == null || /^[0-9a-f]{12}$/.test(option.undo)));
 }
 
 const BUILD_ERRORS = {
   build_failed: 'The change did not pass astro check and build.',
-  build_unavailable: 'The AI could not build this option.',
+  build_unavailable: 'This option cannot be built automatically.',
   source_not_staged: 'The build worker does not have this version of the site yet. Try again in a minute.',
   dependencies_not_staged: 'The build worker does not have this version of the site yet. Try again in a minute.',
   invalid_model_output: 'The AI returned an unusable change.',
@@ -738,7 +924,7 @@ async function follow(deps, job) {
       const code = String(response.body.error || '');
       const explanation = code === 'build_unavailable' && typeof response.body.result?.explanation === 'string' ? ` ${response.body.result.explanation}` : '';
       const reason = BUILD_ERRORS[code] || (typeof response.body.error_text === 'string' && response.body.error_text) || 'The build failed.';
-      return updateJob(job, { state: 'failed', error: `${reason}${explanation}`.slice(0, 400), platformStatus: runState, source: undefined });
+      return updateJob(job, { state: 'failed', error: `${reason}${explanation}`.slice(0, 600), code, platformStatus: runState, source: undefined });
     }
     return job.platformStatus === runState ? job : updateJob(job, { platformStatus: runState });
   }
@@ -865,7 +1051,7 @@ async function candidateCommit(job, result) {
   const known = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then((out) => out.stdout.trim(), () => '');
   if (known) return { candidate: known, branch };
   const files = result.files && typeof result.files === 'object' ? Object.entries(result.files) : [];
-  if (!files.length || files.length > 12 || files.some(([path, content]) => !EDIT_PATH.test(path) || path.split('/').includes('..') || typeof content !== 'string')) {
+  if (!files.length || files.length > (result.undo ? UNDO_EDITS : 12) || files.some(([path, content]) => !EDIT_PATH.test(path) || path.split('/').includes('..') || typeof content !== 'string')) {
     throw new BuildResultError('The changed files are invalid.');
   }
   const work = await mkdtemp(join(tmpdir(), 'irie-candidate-'));
@@ -881,7 +1067,7 @@ async function candidateCommit(job, result) {
       await run('git', ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], { cwd: repo, env });
     }
     const tree = (await run('git', ['write-tree'], { cwd: repo, env })).stdout.trim();
-    const message = `Feedback ${job.item.slice(0, 8)}: ${job.optionTitle}\n\n${String(result.summary || '').slice(0, 1200)}\n\nFeedback: ${job.item}\nOption: ${job.option}\nAgent platform run: ${job.runId}\n`;
+    const message = `Feedback ${job.item.slice(0, 8)}: ${job.optionTitle}\n\n${String(result.summary || '').slice(0, 1200)}\n\nFeedback: ${job.item}\nOption: ${job.option}\n${/^[0-9a-f]{40}$/.test(result.undo || '') ? `Undoes: ${result.undo}\n` : ''}Agent platform run: ${job.runId}\n`;
     const candidate = (await runInput('git', ['commit-tree', tree, '-p', job.revision, '-F', '-'], message, { cwd: repo, env })).trim();
     try {
       await run('git', ['update-ref', `refs/heads/${branch}`, candidate, ''], { cwd: repo });
@@ -962,6 +1148,7 @@ async function writeBack(deps, job) {
   if (!claimed) return;
   if (claimed.kind === 'build') return writeBuild(deps, claimed);
   const { suggestions, model, revision } = claimed.result;
+  const options = await undoOptions(suggestions.options, revision);
   try {
     await deps.commitEntry(claimed.item, async (entry) => {
       await requireLiveItem(claimed.item);
@@ -970,7 +1157,7 @@ async function writeBack(deps, job) {
       return {
         ...entry,
         ...(typeof entry.title === 'string' && entry.title.trim() ? {} : { title: suggestions.title }),
-        proposals: { by: byLine(model), date: now(), recommended: suggestions.recommended, options: suggestions.options, runId: claimed.runId, revision },
+        proposals: { by: byLine(model), date: now(), recommended: suggestions.recommended, options, runId: claimed.runId, revision },
       };
     }, `Suggestions for feedback: ${claimed.item}`);
     await updateJob(claimed, { state: 'ready', writtenAt: now(), result: undefined, writingAt: undefined, writeError: undefined, imagePath: undefined });
@@ -984,6 +1171,21 @@ async function writeBack(deps, job) {
       await updateJob(claimed, { writingAt: undefined, writeError: String(error?.message || error).slice(0, 200) });
     }
   }
+}
+
+// An option that undoes a change names it by a short id: store the commit, its date and subject, or drop it.
+async function undoOptions(options, revision) {
+  const repo = sourceRepo();
+  return Promise.all(options.map(async ({ undo, ...option }) => {
+    if (typeof undo !== 'string' || !/^[0-9a-f]{12}$/.test(undo)) return option;
+    try {
+      const [commit, date, subject] = (await git(repo, 'log', '-1', '--format=%H%x1f%cs%x1f%s', `${undo}^{commit}`)).stdout.trim().split('\x1f');
+      await git(repo, 'merge-base', '--is-ancestor', commit, /^[0-9a-f]{40}$/.test(revision || '') ? revision : 'HEAD');
+      return { ...option, undo: { commit, date, subject: subject.slice(0, 160) } };
+    } catch {
+      return option;
+    }
+  }));
 }
 
 // The build result on the entry: preview, candidate commit and check outcome. The
@@ -1010,6 +1212,45 @@ async function writeBuild(deps, claimed) {
       await updateJob(claimed, { writingAt: undefined, writeError: String(error?.message || error).slice(0, 200) });
     }
   }
+}
+
+// ---- An option that cannot be built: choose again, or leave it to the developer ----
+
+/** Build jobs by item id, for checks outside a job (choosing again). */
+export async function buildJobs() {
+  const { jobs } = await readStore(storeFile());
+  return Object.fromEntries(Object.values(jobs).filter((job) => job.kind === 'build').map((job) => [job.item, job]));
+}
+
+/** The item's last build said its option cannot be built automatically: the tester may choose another option or hand it over. */
+export function reopenedChoice(entry, job) {
+  return entry.status === 'In progress' && Boolean(entry.build?.key) && !entry.interpretation?.commit && !entry.build?.handoff
+    && job?.key === entry.build.key && job.state === 'failed' && job.code === 'build_unavailable';
+}
+
+/** Marks items whose option cannot be built as left to the developer: [{ id, handoff } | { id, error }]. */
+export async function handOver(deps, ids) {
+  await deps.pullLatest();
+  const jobs = await buildJobs();
+  const results = [];
+  for (const id of ids) {
+    try {
+      let handoff;
+      await deps.commitEntry(id, (entry) => {
+        if (entry.build?.handoff) {
+          handoff = entry.build.handoff;
+          return null;
+        }
+        if (!reopenedChoice(entry, jobs[id])) throw new AutomationError(409, 'Only an option that cannot be built can be left to the developer.');
+        handoff = { at: now(), option: entry.build.option || entry.proposals?.chosen || '', reason: String(jobs[id].error || '').slice(0, 600) };
+        return { ...entry, build: { ...entry.build, handoff } };
+      }, `Leave feedback to the developer: ${id}`);
+      results.push({ id, handoff });
+    } catch (error) {
+      results.push({ id, error: error instanceof AutomationError ? error.message : error?.status === 404 ? 'Feedback item not found.' : 'Could not save. Try again.' });
+    }
+  }
+  return results;
 }
 
 // ---- Merge: a built change onto dev ---------------------------------------------

@@ -175,8 +175,9 @@ suggestions* asks for three new readings while no card is chosen. The browser
 only sends item ids (`POST /__feedback/api/automation/suggest` `{ ids }`, JSON
 from the same origin; other origins get 403). The server
 (`scripts/feedback-automation.mjs`) builds a bounded snapshot of the entry
-(message, comments, page, scope, viewport, selected region, VISION.md and the
-relevant source files read at the `dev` checkout's HEAD, the screenshot's
+(message, comments, page, scope, viewport, selected region, VISION.md, the
+relevant source files read at the `dev` checkout's HEAD, the last 20 code changes
+under `src/` and `content/` with their short commit id, and the screenshot's
 SHA-256) and submits the fixed `irie-feedback-suggestions` workflow to the
 private agent platform, which fixes prompts, models (a vision model reads the
 screenshot, Claude writes the options) and budgets. The platform's model host
@@ -205,8 +206,17 @@ builds that option without a developer. The item is claimed first: it moves to
 key, option and the pinned `dev` revision. Older *In progress* items that never
 had a choice can get suggestions and choose once. The server then sends the
 `irie-feedback-build` workflow to the agent platform, one build at a time
-(others show *Waiting to build*): one model call writes the edits, and the
-platform's isolated worker applies them to that revision and runs `astro check`
+(others show *Waiting to build*). The snapshot holds every site file except the
+feedback tool and generated data, the page's own files first (60,000 characters
+a file, 300,000 in all); above 40,000 characters a first model call picks the
+files it needs from an outline of all of them, and the next call writes the
+edits with those files in full. An option that undoes an earlier change (its
+`undo` names a commit from the history the suggestions saw) needs no model: the
+server reverts that commit onto the pinned revision with `git merge-tree` and
+sends the result as edits. Root Markdown files such as this README stay as they
+are; an undo is refused with a message when later changes touch the same lines,
+when it would delete a file or touch the feedback tool, or when it is too large.
+The platform's isolated worker applies them to that revision and runs `astro check`
 and `astro build` offline, without credentials and without the feedback tool
 (`FEEDBACK_TOOL=off`). One repair round follows a failed check or build. The
 result is a static preview at `FEEDBACK_PREVIEW_ORIGIN/<run>/` (a separate origin
@@ -221,8 +231,13 @@ records remain available for review. A late build result cannot restore the item
 or publish its preview.
 
 The item stays *In progress*: *Review preview*, then *Merge to development*,
-then *Accept change* (Done). A failed build shows its reason and *Try again*. An
-item with `interpretation.commit` is never rebuilt.
+then *Accept change* (Done). A failed build shows its reason and *Try again*. When
+the option cannot be built automatically (job `code` `build_unavailable`) there is
+no *Try again*: the tester can *Pick another option* (the cards open again; the new
+choice replaces the interpretation and can be built) or *Leave it to the
+developer* (`POST /__feedback/api/automation/handoff` records `build.handoff`; the
+item stays *In progress* for the developer and is not built again). An item with
+`interpretation.commit` is never rebuilt.
 
 **Merge to development** (where `FEEDBACK_MERGE_REMOTE` is set too; concept
 since 2026-12-04): a built item's card has *Merge to development*, open to anyone

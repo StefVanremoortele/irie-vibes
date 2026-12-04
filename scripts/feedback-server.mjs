@@ -27,8 +27,9 @@ import { extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { micromark } from 'micromark';
 import {
-  AutomationError, MAX_BUILD_BATCH, MAX_MERGE_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, mergeBuilds,
-  beginDeletion, ensureSync, parseIds, recordDeletionCleanup, removeDeletedPreviews, serveMedia, startBuilds, startSuggestions, syncJobs,
+  AutomationError, MAX_BUILD_BATCH, MAX_MERGE_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, buildJobs, checkOrigin, handOver,
+  mergeBuilds, beginDeletion, ensureSync, parseIds, recordDeletionCleanup, removeDeletedPreviews, reopenedChoice, serveMedia, startBuilds,
+  startSuggestions, syncJobs,
 } from './feedback-automation.mjs';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
@@ -343,6 +344,7 @@ async function regenerateIndex(dir) {
     if (entry.interpretation?.text) {
       lines.push(`> **AI interpretation** (${entry.interpretation.by || 'AI'}${entry.interpretation.commit ? `, fixed in ${entry.interpretation.commit}` : ''}):`, ...entry.interpretation.text.split('\n').map((line) => `> ${line}`), '');
     }
+    if (entry.build?.handoff) lines.push(`Left to the developer (option ${entry.build.handoff.option}, ${entry.build.handoff.at}): ${entry.build.handoff.reason}`, '');
     if (entry.build?.preview) {
       lines.push(`Build preview (option ${entry.build.option}, candidate ${String(entry.build.candidate || '').slice(0, 7)} on branch ${entry.build.branch} at ${String(entry.build.revision || '').slice(0, 7)}, ${entry.build.merged?.commit ? `merged into dev as ${entry.build.merged.commit.slice(0, 7)}` : 'not pushed'}): ${entry.build.preview}`, '');
     }
@@ -555,15 +557,18 @@ async function acceptChange(dir, id) {
 // written by the feedback-triage skill or Generate suggestions) matches what
 // they meant. Can be changed or cleared (`option: null`) until work starts
 // (status New). An In progress item from before self-service that has proposals
-// but no choice (and no build) can get its choice once.
+// but no choice (and no build) can get its choice once. When the last build said
+// the chosen option cannot be built automatically, another option can be chosen.
 async function chooseProposal(req, dir, id) {
   const { option } = await readJson(req);
+  const jobs = await buildJobs().catch(() => ({}));
   return updateEntry(dir, id, (entry) => {
     const options = Array.isArray(entry.proposals?.options) ? entry.proposals.options : [];
     if (!options.length) throw new HttpError(400, 'This feedback has no proposals.');
     if (option !== null && !options.some((item) => item.key === option)) throw new HttpError(400, 'Unknown option.');
     const legacy = entry.status === 'In progress' && !entry.proposals?.chosen && !entry.interpretation?.commit && !entry.build?.key && option !== null;
-    if (entry.status !== 'New' && !legacy) throw new HttpError(409, 'Work on this item has started; the choice can no longer change.');
+    const reopened = option !== null && option !== entry.proposals?.chosen && reopenedChoice(entry, jobs[id]);
+    if (entry.status !== 'New' && !legacy && !reopened) throw new HttpError(409, 'Work on this item has started; the choice can no longer change.');
     if (option === null) {
       const { chosen, chosenAt, ...proposals } = entry.proposals || {};
       return { ...entry, proposals };
@@ -598,6 +603,12 @@ async function handleApi(req, res, path) {
     checkOrigin(req);
     const ids = parseIds(await readJson(req), MAX_BUILD_BATCH);
     return send(res, 200, { results: await startBuilds(automationDeps(dir), ids) });
+  }
+  if (path === '/__feedback/api/automation/handoff') {
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    checkOrigin(req);
+    const ids = parseIds(await readJson(req), MAX_BUILD_BATCH);
+    return send(res, 200, { results: await handOver(automationDeps(dir), ids) });
   }
   if (path === '/__feedback/api/automation/merge') {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');

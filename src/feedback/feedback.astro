@@ -335,6 +335,15 @@ try {
   .fbx-batch > span + .fbx-btn { margin-left: 8px; }
   .fbx-btn--accent { border-color: transparent; background: var(--accent-100); color: var(--accent-600); font-weight: 600; box-shadow: none; }
   .fbx-btn--accent:hover { background: var(--accent-100); filter: brightness(0.96); }
+  .fbx-unbuildable { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid rgba(214, 140, 40, 0.4); border-radius: var(--radius-md); background: #fff8ec; color: var(--ink-700); }
+  .fbx-unbuildable__text { display: flex; gap: 10px; align-items: flex-start; }
+  .fbx-unbuildable__text svg { flex: none; margin-top: 2px; color: #b26b00; }
+  .fbx-unbuildable__text strong { color: var(--ink-900); font-weight: 600; }
+  .fbx-unbuildable__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  @media (max-width: 600px) { .fbx-unbuildable__actions .fbx-btn { flex: 1 1 100%; } }
+  .fbx-job--handoff { background: var(--accent-100); }
+  .fbx-card__undo { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 13px; color: var(--ink-700); }
+  .fbx-card__undo svg { flex: none; margin-top: 2px; color: var(--accent-600, #6b4ce6); }
   .fbx-buildcta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; padding: 14px 16px; border: 1px solid rgba(124, 92, 255, 0.35); border-radius: var(--radius-md); background: linear-gradient(135deg, var(--accent-100), rgba(255, 255, 255, 0.75)); }
   .fbx-buildcta__icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--accent-500); color: #fff; box-shadow: 0 6px 14px -6px rgba(124, 92, 255, 0.8); }
   .fbx-buildcta__icon svg { width: 20px; height: 20px; }
@@ -509,11 +518,13 @@ try {
       preview?: string; summary?: string; builtAt?: string; checks?: Record<string, { passed: boolean; seconds: number }>;
       /** Set when a tester merged the build into dev (also recorded as interpretation.commit). */
       merged?: { commit: string; at: string };
+      /** The option could not be built automatically and the tester left it to the developer. */
+      handoff?: { at: string; option: string; reason: string };
     };
     /** Interpretations proposed by the feedback-triage skill; the tester picks one. */
     proposals?: {
       by?: string; date?: string; recommended?: string; chosen?: string; chosenAt?: string;
-      options: { key: string; title: string; interpretation: string; implementation?: string; effort?: string; vision?: string }[];
+      options: { key: string; title: string; interpretation: string; implementation?: string; effort?: string; vision?: string; undo?: { commit: string; date: string; subject: string } }[];
     };
     metadata?: {
       viewport?: { width: number; height: number };
@@ -522,7 +533,7 @@ try {
     };
   };
   /** A self-service job (Generate suggestions or Build) for one item, from GET /__feedback/api/automation. */
-  type Job = { kind: 'suggest' | 'build'; state: 'queued' | 'running' | 'ready' | 'failed' | 'stale'; runId: string; startedAt: string; updatedAt: string; error?: string; mode?: 'generate' | 'regenerate'; option?: string };
+  type Job = { kind: 'suggest' | 'build'; state: 'queued' | 'running' | 'ready' | 'failed' | 'stale'; runId: string; startedAt: string; updatedAt: string; error?: string; code?: string; mode?: 'generate' | 'regenerate'; option?: string };
   type Automation = { enabled: boolean; builds?: boolean; merge?: boolean; limits?: { suggestBatch: number; buildBatch?: number }; jobs: Record<string, { suggest?: Job; build?: Job }> };
   type Filter = 'new' | 'in_progress' | 'done';
   type View = 'feedback' | 'changelog' | 'notes';
@@ -549,6 +560,7 @@ try {
     chevron: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     merge: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
     hammer: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15.4 22 11"/><path d="m20.9 11.1-1.7-1.7A2 2 0 0 1 18.6 8V7l-2.3-2.3a6 6 0 0 0-4.2-1.7H9l.9.8a6.2 6.2 0 0 1 2.1 4.6V10l2 2h1.2a2 2 0 0 1 1.4.6l1.7 1.7"/></svg>',
   };
 
@@ -623,7 +635,10 @@ try {
   const anyActive = (jobs?: { suggest?: Job; build?: Job }) => jobActive(jobs?.suggest) || jobActive(jobs?.build);
   /** In progress from before self-service: no choice, not built, not claimed by a build. It can still get suggestions and a choice. */
   const openLegacy = (entry: Entry) => entry.status === 'In progress' && !entry.proposals?.chosen && !entry.interpretation?.commit && !entry.build?.key;
-  const choosable = (entry: Entry) => entry.status === 'New' || openLegacy(entry);
+  /** The last build said the chosen option cannot be built automatically: another option can be chosen, or it goes to the developer. */
+  const reopened = (entry: Entry) => entry.status === 'In progress' && !!entry.build?.key && !entry.interpretation?.commit && !entry.build?.handoff
+    && buildJob(entry)?.state === 'failed' && buildJob(entry)?.code === 'build_unavailable';
+  const choosable = (entry: Entry) => entry.status === 'New' || openLegacy(entry) || reopened(entry);
   /** New items without proposals and without a running job: what "Generate suggestions" works on. */
   const suggestable = () => entries.filter((entry) => entry.status === 'New' && !proposalOptions(entry).length && !jobActive(suggestJob(entry)));
   const canRegenerate = (entry: Entry) => automation.enabled && choosable(entry) && proposalOptions(entry).length > 0 && !entry.proposals?.chosen && !jobActive(suggestJob(entry));
@@ -633,7 +648,7 @@ try {
     && /^[0-9a-f]{40}$/.test(entry.build?.candidate || '') && Object.values(entry.build?.checks || {}).every((check) => check.passed);
   /** The chosen option can be built now (not built yet, no build running). */
   const canBuild = (entry: Entry) => !!automation.builds && ['New', 'In progress'].includes(entry.status) && !!entry.proposals?.chosen
-    && proposalOptions(entry).some((option) => option.key === entry.proposals?.chosen) && !entry.interpretation?.commit && !built(entry) && !jobActive(buildJob(entry));
+    && proposalOptions(entry).some((option) => option.key === entry.proposals?.chosen) && !entry.interpretation?.commit && !entry.build?.handoff && !built(entry) && !jobActive(buildJob(entry));
   const buildableNew = () => entries.filter((entry) => entry.status === 'New' && canBuild(entry));
 
   function renderBatch() {
@@ -667,11 +682,23 @@ try {
   /** The status line of an item's build job, with its next action. */
   function buildLine(entry: Entry) {
     const job = buildJob(entry);
+    if (entry.build?.handoff && entry.status === 'In progress' && !entry.interpretation?.commit) {
+      return `<div class="fbx-job fbx-job--handoff" role="status">${ICON.info}<span><strong>Left to the developer.</strong> Option ${escapeHtml(entry.build.handoff.option)} cannot be built automatically, so the developer builds it by hand.</span></div>`;
+    }
     if (!automation.builds || !job || job.state === 'ready') return '';
     if (jobActive(job)) {
       return `<div class="fbx-job" role="status"><span class="fbx-spin" aria-hidden="true"></span><span><strong>${job.state === 'queued' ? 'Waiting to build…' : `Building option ${escapeHtml(job.option || '')}…`}</strong> Checks and a preview take a few minutes.</span></div>`;
     }
     if (built(entry) || entry.interpretation?.commit || !['New', 'In progress'].includes(entry.status)) return '';
+    if (job.option && job.option !== entry.proposals?.chosen) return ''; // another option was chosen since
+    if (job.state === 'failed' && job.code === 'build_unavailable') {
+      // Trying again would end the same way: say why, and offer the two ways forward.
+      const reason = (job.error || '').replace(/^This option cannot be built automatically\.\s*/, '');
+      return `<div class="fbx-unbuildable" role="status">
+          <div class="fbx-unbuildable__text">${ICON.info}<span><strong>Option ${escapeHtml(job.option || '')} cannot be built automatically.</strong> ${escapeHtml(reason)}</span></div>
+          ${reopened(entry) ? `<div class="fbx-unbuildable__actions"><button type="button" class="fbx-btn fbx-btn--primary" data-pick-other>Pick another option</button><button type="button" class="fbx-btn" data-handoff="${entry.id}">Leave it to the developer</button></div>` : ''}
+        </div>`;
+    }
     const failed = job.state === 'failed';
     return `<div class="fbx-job fbx-job--${job.state}" role="status">${ICON.info}<span><strong>${failed ? 'Build failed.' : 'Not built.'}</strong> ${escapeHtml(job.error || 'The run failed.')}</span>${canBuild(entry) ? `<button type="button" data-build-item="${entry.id}">Try again</button>` : ''}</div>`;
   }
@@ -725,6 +752,22 @@ try {
     if (refused.length) alert(refused.map((result: { id: string; error: string }) => `${result.id.slice(0, 8)}: ${result.error}`).join('\n'));
     void loadRunners();
     scheduleAutomation(2000);
+  }
+
+  async function handOverItem(button: HTMLButtonElement) {
+    const id = button.dataset.handoff!;
+    const entry = entries.find((item) => item.id === id);
+    if (!entry || !confirm(`Leave option ${entry.proposals?.chosen || ''} to the developer?\n\nIt stays In progress until the developer has built it by hand.`)) return;
+    button.disabled = true;
+    const response = await fetch('/__feedback/api/automation/handoff', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }),
+    }).catch(() => undefined);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    const result = (body.results || [])[0];
+    lastPayload = '';
+    await load();
+    render();
+    if (!response?.ok || result?.error) alert(result?.error || body.error || 'Could not save. Try again.');
   }
 
   async function mergeBuild(button: HTMLButtonElement) {
@@ -964,7 +1007,9 @@ try {
         ? `Built: ready to check ${where}. Click <em>Accept change</em> when it works as you meant.`
         : previewed
           ? (mergeable(entry) ? 'Built as a preview. Review it, then merge it into development below.' : 'Built as a preview. Review it, then click <em>Accept change</em> when it works as you meant.')
-          : jobActive(buildJob(entry)) ? 'Being built.' : 'Work on it has started.';
+          : jobActive(buildJob(entry)) ? 'Being built.'
+            : reopened(entry) && buildJob(entry)?.option === chosen?.key ? 'This option cannot be built automatically. Pick another option below, or leave it to the developer.'
+              : entry.build?.handoff ? 'Left to the developer.' : 'Work on it has started.';
     const fresh = entry.status === 'New';
     // Building is the next step once a card is chosen: its own card with one clear button, not a link in the banner.
     const buildCta = chosen && canBuild(entry) && !buildLine(entry)
@@ -1009,6 +1054,7 @@ try {
                     ${option.effort ? `<span class="fbx-card__pill">${escapeHtml(effortLabel(option.effort))}</span>` : ''}
                   </div>
                   <p class="fbx-card__body">${escapeHtml(option.interpretation)}</p>
+                  ${option.undo?.subject ? `<div class="fbx-card__undo">${ICON.undo}<span>Undoes the change “${escapeHtml(option.undo.subject)}” of ${escapeHtml(new Date(`${option.undo.date}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))}: the code from before that change comes back.</span></div>` : ''}
                   ${note?.text ? `<div class="fbx-card__note fbx-card__note--${note.kind}">${note.kind === 'good' ? ICON.good : ICON.warn}<span>${escapeHtml(note.text)}</span></div>` : ''}
                   ${steps.length ? `<button type="button" class="fbx-card__how" data-build="${escapeHtml(openKey)}" aria-expanded="${open}">${ICON.chevron}How it would be built</button>
                   ${open ? `<ul class="fbx-card__steps">${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ul>` : ''}` : ''}
@@ -1187,6 +1233,14 @@ try {
       suggest.disabled = true;
       return startSuggestions([suggest.dataset.suggest!]);
     }
+    if (target.closest('[data-pick-other]')) {
+      const card = $<HTMLElement>('.fbx-cards .fbx-card:not(.is-selected)');
+      card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      card?.focus({ preventScroll: true });
+      return;
+    }
+    const handoff = target.closest<HTMLButtonElement>('[data-handoff]');
+    if (handoff) return handOverItem(handoff);
     const mergeItem = target.closest<HTMLButtonElement>('[data-merge-item]');
     if (mergeItem) return mergeBuild(mergeItem);
     const buildItem = target.closest<HTMLButtonElement>('[data-build-item]');

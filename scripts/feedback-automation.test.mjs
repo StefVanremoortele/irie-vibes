@@ -391,7 +391,13 @@ test('build: the chosen option is claimed, built once and previewed; the item st
   assert.equal(snapshot.option.implementation, 'Build B.');
   assert.match(snapshot.lockfile, /^[0-9a-f]{64}$/);
   assert.equal(snapshot.revision, entry.build.revision);
-  assert.ok(snapshot.files.reduce((sum, file) => sum + file.content.length, 0) <= 26000);
+  // The whole site's source goes along (the platform picks from it); the page's own files come first as the focus.
+  const paths = snapshot.files.map((file) => file.path);
+  assert.ok(snapshot.files.reduce((sum, file) => sum + file.content.length, 0) <= 300000);
+  assert.ok(paths.includes('src/styles/tokens.css') && paths.includes('src/components/Header.astro'), paths.join(' '));
+  assert.ok(snapshot.focus.length && snapshot.focus.every((path, index) => paths[index] === path), JSON.stringify(snapshot.focus));
+  assert.ok(!paths.some((path) => path.startsWith('src/feedback/') || path.startsWith('src/data/generated/')));
+  assert.equal(snapshot.undo, undefined);
   assert.equal(entry.build.key, tasks[0].key);
 
   // A second click, from either view: the same job, nothing new sent.
@@ -673,4 +679,141 @@ test('a completed result arriving after deletion cannot publish or restore the i
   await status();
   await assert.rejects(stat(previewFile(tasks[0].runId)), { code: 'ENOENT' });
   await assert.rejects(readEntry(id), { code: 'ENOENT' });
+});
+
+// ---- Undo, history, and options that cannot be built ------------------------------
+
+// Commits on the scratch source repository's branch (HEAD), as a CMS save or a developer would make.
+function sourceCommit(changes, message, date = '2026-11-20T12:00:00Z') {
+  const env = { ...process.env, GIT_INDEX_FILE: join(scratch, `index-${randomUUID()}`), GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.test',
+    GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.test', GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  const git = (args, input) => execFileSync('git', args, { cwd: source, env, input, encoding: 'utf8' }).trim();
+  git(['read-tree', 'HEAD']);
+  for (const [path, content] of Object.entries(changes)) {
+    git(['update-index', '--add', '--cacheinfo', `100644,${git(['hash-object', '-w', '--stdin'], content)},${path}`]);
+  }
+  const commit = git(['commit-tree', git(['write-tree']), '-p', 'HEAD', '-m', message]);
+  git(['update-ref', 'HEAD', commit]);
+  return commit;
+}
+const showAt = (ref, path) => execFileSync('git', ['show', `${ref}:${path}`], { cwd: source, encoding: 'utf8' });
+const applyEdits = (text, edits) => edits.reduce((current, edit) => {
+  assert.equal(current.split(edit.find).length, 2, `find occurs once: ${edit.find.slice(0, 60)}`);
+  return current.replace(edit.find, () => edit.replace);
+}, text);
+
+async function withSourceHistory(work) {
+  const original = sh('rev-parse', 'HEAD');
+  try {
+    const css = showAt('HEAD', 'src/styles/global.css');
+    const lines = css.split('\n');
+    const middle = Math.floor(lines.length / 2);
+    const styled = [...lines.slice(0, middle), '.frame { border-top: 3px solid var(--accent); }', ...lines.slice(middle)].join('\n');
+    const design = sourceCommit({ 'src/styles/global.css': styled, 'README.md': `${showAt('HEAD', 'README.md')}\nDesign notes.\n` }, 'Coloured frame edges');
+    const later = sourceCommit({ 'content/merge-test.json': '{"x":1}\n' }, 'Update Content pages', '2026-11-25T12:00:00Z');
+    await work({ design, later, css, styled });
+  } finally {
+    sh('update-ref', 'HEAD', original);
+  }
+}
+
+test('suggestions see recent changes; an undo option is stored with its commit', async () => {
+  await withSourceHistory(async ({ design }) => {
+    const id = await addEntry();
+    const started = await (await suggest([id])).json();
+    const snapshot = JSON.parse(tasks[0].body.source);
+    const listed = snapshot.history.find((change) => change.subject === 'Coloured frame edges');
+    assert.deepEqual(listed, { id: design.slice(0, 12), date: '2026-11-20', subject: 'Coloured frame edges', files: ['src/styles/global.css'], more: 0 });
+    assert.equal(snapshot.history[0].subject, 'Update Content pages');
+    const result = suggestions();
+    result.options[1].undo = design.slice(0, 12);
+    result.options[2].undo = 'f'.repeat(12); // not a commit here: dropped
+    runs.set(started.results[0].job.runId, { status: 'completed', result: { suggestions: result, model: 'm', revision: sh('rev-parse', 'HEAD') } });
+    await status();
+    const entry = await readEntry(id);
+    assert.deepEqual(entry.proposals.options[1].undo, { commit: design, date: '2026-11-20', subject: 'Coloured frame edges' });
+    assert.equal(entry.proposals.options[2].undo, undefined);
+    assert.equal(entry.proposals.options[0].undo, undefined);
+  });
+});
+
+test('undo: the chosen change is reverted by git and sent as edits, without source files', async () => {
+  await withSourceHistory(async ({ design, css, styled }) => {
+    const options = suggestions().options.map((option) => (option.key === 'B' ? { ...option, undo: { commit: design, date: '2026-11-20', subject: 'Coloured frame edges' } } : option));
+    const id = await chosenEntry({ proposals: { by: 'Claude (AI)', date: '2026-12-01T00:00:00Z', recommended: 'B', options, chosen: 'B', chosenAt: '2026-12-01T00:01:00Z' } });
+    const first = await (await build([id])).json();
+    assert.equal(first.results[0].created, true, JSON.stringify(first));
+    await status();
+    const snapshot = JSON.parse(tasks.at(-1).body.source);
+    assert.equal(snapshot.option.undo, design);
+    assert.deepEqual(snapshot.files, []);
+    assert.equal(snapshot.undo.commit, design);
+    assert.deepEqual(snapshot.undo.skipped, ['README.md']);
+    assert.match(snapshot.undo.summary, /Undoes the change “Coloured frame edges” from 2026-11-20/);
+    assert.equal(applyEdits(styled, snapshot.undo.edits.filter((edit) => edit.path === 'src/styles/global.css')), css);
+    // The worker's files come back as the candidate; its message says what it undoes.
+    const task = tasks.at(-1);
+    const result = await buildResult(task);
+    result.files = { 'src/styles/global.css': css };
+    runs.set(task.runId, { status: 'completed', result: { ...result, undo: design, usage: [] } });
+    await status();
+    const entry = await readEntry(id);
+    assert.match(sh('log', '-1', '--format=%B', entry.build.candidate), new RegExp(`Undoes: ${design}`));
+    assert.equal(sh('show', `${entry.build.candidate}:src/styles/global.css`), css.trimEnd());
+  });
+});
+
+test('undo refusal: a later change to the same lines', async () => {
+  await withSourceHistory(async ({ design, css }) => {
+    sourceCommit({ 'src/styles/global.css': `${showAt('HEAD', 'src/styles/global.css').replace('.frame { border-top: 3px solid var(--accent); }', '.frame { border-top: 4px solid gold; }')}` }, 'Thicker frames');
+    const options = suggestions().options.map((option) => (option.key === 'B' ? { ...option, undo: { commit: design, date: '2026-11-20', subject: 'Coloured frame edges' } } : option));
+    const id = await chosenEntry({ proposals: { by: 'Claude (AI)', recommended: 'B', options, chosen: 'B' } });
+    const refused = await (await build([id])).json();
+    assert.match(refused.results[0].error, /Later changes touch the same lines/);
+    assert.equal(tasks.length, 0);
+    assert.equal((await readEntry(id)).status, 'New');
+    assert.ok(css);
+  });
+});
+
+test('an option that cannot be built: no retry, choose another option or leave it to the developer', async () => {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  runs.set(tasks[0].runId, { status: 'failed', error: 'build_unavailable', result: { explanation: 'Restoring the old design needs its earlier code.' } });
+  const failed = (await status()).jobs[id].build;
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.code, 'build_unavailable');
+  assert.match(failed.error, /^This option cannot be built automatically\. Restoring the old design/);
+  // Choose again: allowed now (In progress), and the new option builds as a new job.
+  const choose = (option) => call(`/__feedback/api/entries/${id}/choose`, { method: 'POST', body: { option } });
+  assert.equal((await choose(null)).status, 409);
+  assert.equal((await choose('C')).status, 200);
+  assert.equal((await readEntry(id)).proposals.chosen, 'C');
+  const again = await (await build([id])).json();
+  assert.equal(again.results[0].created, true);
+  await status();
+  assert.equal(tasks.length, 2);
+  assert.equal(JSON.parse(tasks[1].body.source).option.key, 'C');
+  // C cannot be built either: leave it to the developer; then the choice is closed.
+  runs.set(tasks[1].runId, { status: 'failed', error: 'build_unavailable', result: { explanation: 'Needs a new server.' } });
+  await status();
+  const handoff = (ids, options) => call('/__feedback/api/automation/handoff', { method: 'POST', body: { ids }, ...options });
+  assert.equal((await handoff([id], { origin: 'https://evil.example' })).status, 403);
+  const left = await (await handoff([id])).json();
+  assert.equal(left.results[0].handoff.option, 'C');
+  assert.match(left.results[0].handoff.reason, /Needs a new server/);
+  const entry = await readEntry(id);
+  assert.equal(entry.status, 'In progress');
+  assert.equal(entry.build.handoff.option, 'C');
+  assert.equal((await choose('A')).status, 409);
+  assert.match((await (await build([id])).json()).results[0].error, /Left to the developer/);
+  assert.equal((await (await handoff([id])).json()).results[0].handoff.at, entry.build.handoff.at); // repeating changes nothing
+  // An ordinary failure (not "cannot be built") cannot be handed over or re-chosen.
+  const other = await chosenEntry();
+  await build([other]);
+  await status();
+  runs.set(tasks.at(-1).runId, { status: 'failed', error: 'build_failed' });
+  await status();
+  assert.match((await (await handoff([other])).json()).results[0].error, /Only an option that cannot be built/);
 });
