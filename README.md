@@ -199,7 +199,7 @@ folders). Settings: see the header of `scripts/feedback-automation.mjs`.
 
 **Build selected changes** (where `FEEDBACK_PREVIEW_DIR` and
 `FEEDBACK_PREVIEW_ORIGIN` are set too; concept since 2026-12-03): once a card is
-chosen, *Build it* (or *Build chosen* above the Triage list, up to three items)
+chosen, *Build preview* (or *Build chosen* above the Triage list, up to three items)
 builds that option without a developer. The item is claimed first: it moves to
 *In progress* with the option's interpretation, and `build` records the job
 key, option and the pinned `dev` revision. Older *In progress* items that never

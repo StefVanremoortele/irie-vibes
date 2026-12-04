@@ -333,6 +333,15 @@ try {
   .fbx-batch { display: flex; align-items: center; gap: 8px; padding: 0 16px 10px; color: var(--ink-500); font-size: 12px; }
   .fbx-batch .fbx-btn { padding: 5px 11px; font-size: 12px; }
   .fbx-batch > span + .fbx-btn { margin-left: 8px; }
+  .fbx-btn--accent { border-color: transparent; background: var(--accent-100); color: var(--accent-600); font-weight: 600; box-shadow: none; }
+  .fbx-btn--accent:hover { background: var(--accent-100); filter: brightness(0.96); }
+  .fbx-buildcta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; padding: 14px 16px; border: 1px solid rgba(124, 92, 255, 0.35); border-radius: var(--radius-md); background: linear-gradient(135deg, var(--accent-100), rgba(255, 255, 255, 0.75)); }
+  .fbx-buildcta__icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--accent-500); color: #fff; box-shadow: 0 6px 14px -6px rgba(124, 92, 255, 0.8); }
+  .fbx-buildcta__icon svg { width: 20px; height: 20px; }
+  .fbx-buildcta__text { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; color: var(--ink-700); font-size: 13px; line-height: 1.45; }
+  .fbx-buildcta__text strong { color: var(--ink-900); font-size: 15px; font-weight: 600; }
+  .fbx-btn--build { padding: 10px 20px; font-size: 14px; box-shadow: 0 8px 18px -8px rgba(124, 92, 255, 0.9); }
+  @media (max-width: 600px) { .fbx-btn--build { flex: 1 1 100%; } }
   .fbx-built { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--success-200, var(--ink-200)); border-radius: var(--radius-sm); background: var(--success-50, var(--ink-50)); font-size: 13px; color: var(--ink-700); }
   .fbx-built__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .fbx-built__row > strong { flex: 1; min-width: 160px; color: var(--ink-900); font-weight: 600; }
@@ -530,6 +539,7 @@ try {
     warn: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    hammer: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15.4 22 11"/><path d="m20.9 11.1-1.7-1.7A2 2 0 0 1 18.6 8V7l-2.3-2.3a6 6 0 0 0-4.2-1.7H9l.9.8a6.2 6.2 0 0 1 2.1 4.6V10l2 2h1.2a2 2 0 0 1 1.4.6l1.7 1.7"/></svg>',
   };
 
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -624,7 +634,7 @@ try {
     const buildMax = automation.limits?.buildBatch || 3;
     bar.innerHTML = [
       items.length ? `<button type="button" class="fbx-btn" data-suggest-batch>Generate suggestions</button><span>${part(Math.min(items.length, suggestMax), items.length, 'without proposals')}</span>` : '',
-      chosen.length ? `<button type="button" class="fbx-btn" data-build-batch>Build chosen</button><span>${part(Math.min(chosen.length, buildMax), chosen.length, 'chosen')}</span>` : '',
+      chosen.length ? `<button type="button" class="fbx-btn fbx-btn--accent" data-build-batch>${ICON.hammer}Build chosen</button><span>${part(Math.min(chosen.length, buildMax), chosen.length, 'chosen')}</span>` : '',
     ].join('');
   }
 
@@ -913,9 +923,16 @@ try {
           ? 'Built as a preview. Review it, then click <em>Accept change</em> when it works as you meant.'
           : jobActive(buildJob(entry)) ? 'Being built.' : 'Work on it has started.';
     const fresh = entry.status === 'New';
-    const buildButton = canBuild(entry) && !buildLine(entry) ? `<button type="button" class="fbx-btn fbx-btn--primary" data-build-item="${entry.id}" title="Build this option in an isolated worker and preview it">Build it</button>` : '';
+    // Building is the next step once a card is chosen: its own card with one clear button, not a link in the banner.
+    const buildCta = chosen && canBuild(entry) && !buildLine(entry)
+      ? `<div class="fbx-buildcta">
+          <span class="fbx-buildcta__icon">${ICON.hammer}</span>
+          <div class="fbx-buildcta__text"><strong>Build option ${escapeHtml(chosen.key)}</strong><span>An isolated worker makes the change and builds a preview of the site in about 2 minutes. The test site stays as it is.</span></div>
+          <button type="button" class="fbx-btn fbx-btn--primary fbx-btn--build" data-build-item="${entry.id}">Build preview</button>
+        </div>`
+      : '';
     const banner = chosen
-      ? `<div class="fbx-banner fbx-banner--chosen" role="status">${ICON.check}<span><strong>You chose ${escapeHtml(chosen.key)}.</strong> ${fresh ? (automation.builds ? 'Build it now, or pick another card to change it.' : 'Sent to the developer. Pick another card to change it.') : progress}</span>${fresh ? '<button type="button" data-clear-choice>Undo</button>' : ''}${buildButton}</div>`
+      ? `<div class="fbx-banner fbx-banner--chosen" role="status">${ICON.check}<span><strong>You chose ${escapeHtml(chosen.key)}.</strong> ${fresh ? (automation.builds ? 'Pick another card to change it.' : 'Sent to the developer. Pick another card to change it.') : progress}</span>${fresh ? '<button type="button" data-clear-choice>Undo</button>' : ''}</div>`
       : locked ? '' : `<div class="fbx-banner fbx-banner--pending" role="status">${ICON.info}<span><strong>No choice yet.</strong> ${automation.builds ? 'Pick the reading that matches, then build it.' : 'The developer waits for your pick before building.'}</span></div>`;
     return `<section class="fbx-section" aria-labelledby="props-title">
         <div class="fbx-props__head">
@@ -927,6 +944,7 @@ try {
         </div>
         ${jobLine(entry)}
         ${banner}
+        ${buildCta}
         ${buildLine(entry)}
         ${renderBuilt(entry)}
         <div class="fbx-cards${chosen ? ' has-choice' : ''}" role="radiogroup" aria-labelledby="props-title">
