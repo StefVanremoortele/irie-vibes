@@ -55,6 +55,11 @@ let base;
 const source = join(scratch, 'source.git');
 execFileSync('git', ['clone', '--quiet', '--bare', '--shared', process.cwd(), source]);
 const sh = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
+// Merges push to a scratch "GitHub" (a bare repository sharing the objects), whose dev starts at HEAD.
+const siteRemote = join(scratch, 'site.git');
+execFileSync('git', ['clone', '--quiet', '--bare', '--shared', source, siteRemote]);
+const rsh = (...args) => execFileSync('git', args, { cwd: siteRemote, encoding: 'utf8' }).trim();
+const HEAD_SHA = sh('rev-parse', 'HEAD');
 
 before(async () => {
   await new Promise((done) => platform.listen(0, '127.0.0.1', done));
@@ -72,6 +77,7 @@ before(async () => {
     AUTOMATION_SYNC_MS: '0',
     FEEDBACK_PREVIEW_DIR: join(scratch, 'previews'),
     FEEDBACK_PREVIEW_ORIGIN: 'https://preview.example.test',
+    FEEDBACK_MERGE_REMOTE: siteRemote,
   });
   ({ handleFeedbackRequest } = await import('./feedback-server.mjs'));
   site = createServer((req, res) => handleFeedbackRequest(req, res).then((handled) => { if (!handled) { res.statusCode = 404; res.end(); } }));
@@ -91,6 +97,7 @@ beforeEach(async () => {
   await rm(dir, { recursive: true, force: true });
   await rm(join(scratch, 'automation.json'), { force: true });
   await mkdir(join(dir, 'entries'), { recursive: true });
+  rsh('update-ref', 'refs/heads/dev', HEAD_SHA);
 });
 
 async function addEntry(fields = {}) {
@@ -504,4 +511,85 @@ test('a damaged preview fails the build instead of serving it', async () => {
   assert.equal(job.state, 'failed');
   assert.match(job.error, /damaged/);
   assert.deepEqual((await readdir(join(scratch, 'previews'))).filter((name) => !name.startsWith('.')).includes(tasks[0].runId), false);
+});
+
+// ---- Merge into dev ----------------------------------------------------------------
+
+const merge = (ids, options) => call('/__feedback/api/automation/merge', { method: 'POST', body: { ids }, ...options });
+
+async function builtItem() {
+  const id = await chosenEntry();
+  await build([id]);
+  await status();
+  await finish(tasks.at(-1));
+  await status();
+  const entry = await readEntry(id);
+  assert.match(entry.build.candidate || '', /^[0-9a-f]{40}$/, JSON.stringify(entry.build));
+  return { id, entry };
+}
+
+// Someone else's commit on dev (a CMS save, another merge).
+function devCommit(path, content) {
+  const env = { ...process.env, GIT_INDEX_FILE: join(scratch, `index-${randomUUID()}`),
+    GIT_AUTHOR_NAME: 'CMS', GIT_AUTHOR_EMAIL: 'cms@example.test', GIT_COMMITTER_NAME: 'CMS', GIT_COMMITTER_EMAIL: 'cms@example.test' };
+  const git = (args, input) => execFileSync('git', args, { cwd: siteRemote, env, input, encoding: 'utf8' }).trim();
+  git(['read-tree', 'refs/heads/dev']);
+  const blob = git(['hash-object', '-w', '--stdin'], content);
+  git(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+  const commit = git(['commit-tree', git(['write-tree']), '-p', 'refs/heads/dev', '-m', `Change ${path}`]);
+  git(['update-ref', 'refs/heads/dev', commit]);
+  return commit;
+}
+
+test('merge: the checked commit goes onto dev; two clicks at once merge once', async () => {
+  const { id, entry } = await builtItem();
+  const candidate = entry.build.candidate;
+  assert.equal((await status()).merge, true);
+  const both = await Promise.all([merge([id]), merge([id])].map(async (pending) => (await pending).json()));
+  const results = both.map((body) => body.results[0]);
+  assert.deepEqual(results.map((result) => result.commit), [candidate, candidate], JSON.stringify(results));
+  assert.deepEqual(results.map((result) => result.created).sort(), [false, true]);
+  assert.equal(rsh('rev-parse', 'refs/heads/dev'), candidate); // dev had not moved: exactly what the worker checked
+  const merged = await readEntry(id);
+  assert.equal(merged.status, 'In progress');
+  assert.equal(merged.interpretation.commit, candidate);
+  assert.equal(merged.build.merged.commit, candidate);
+  assert.equal(JSON.parse(await readFile(join(scratch, 'builds', entry.build.runId, 'merge.json'), 'utf8')).commit, candidate);
+  assert.equal((await (await merge([id])).json()).results[0].created, false);
+  assert.match((await (await build([id])).json()).results[0].error, /Already built/);
+});
+
+test('merge onto a newer dev combines the change; a conflict is refused and nothing is pushed', async () => {
+  const { id, entry } = await builtItem();
+  const other = devCommit('content/merge-test.json', '{"x":1}\n');
+  const body = await (await merge([id])).json();
+  const { commit, created } = body.results[0];
+  assert.equal(created, true, JSON.stringify(body));
+  assert.notEqual(commit, entry.build.candidate);
+  assert.equal(rsh('rev-parse', 'refs/heads/dev'), commit);
+  assert.equal(rsh('rev-parse', `${commit}^`), other);
+  assert.equal(rsh('show', `${commit}:src/pages/lineup/index.astro`), '<main class="hero hero--small"/>');
+  assert.equal(rsh('show', `${commit}:content/merge-test.json`), '{"x":1}');
+  assert.match(rsh('log', '-1', '--format=%B', commit), new RegExp(`Candidate: ${entry.build.candidate}`));
+  assert.equal((await readEntry(id)).interpretation.commit, commit);
+
+  const second = await builtItem();
+  const conflicting = devCommit('src/pages/lineup/index.astro', '<main class="hero hero--huge"/>\n');
+  const refused = await (await merge([second.id])).json();
+  assert.match(refused.results[0].error, /conflicts with newer changes/);
+  assert.equal(rsh('rev-parse', 'refs/heads/dev'), conflicting);
+  assert.equal((await readEntry(second.id)).interpretation.commit, undefined);
+});
+
+test('merge refusals: not built, cross-site; a merge already on dev is only recorded', async () => {
+  const plain = await chosenEntry();
+  assert.match((await (await merge([plain])).json()).results[0].error, /Build it first/);
+  assert.equal((await merge([plain], { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await merge([plain], { type: 'text/plain' })).status, 415);
+  const { id, entry } = await builtItem();
+  rsh('update-ref', 'refs/heads/dev', entry.build.candidate); // pushed earlier, but the record was lost
+  const body = await (await merge([id])).json();
+  assert.deepEqual(body.results[0], { id, commit: entry.build.candidate, created: false });
+  assert.equal(rsh('rev-parse', 'refs/heads/dev'), entry.build.candidate);
+  assert.equal((await readEntry(id)).interpretation.commit, entry.build.candidate);
 });

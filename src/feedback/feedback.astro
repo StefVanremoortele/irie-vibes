@@ -347,6 +347,13 @@ try {
   .fbx-built__row > strong { flex: 1; min-width: 160px; color: var(--ink-900); font-weight: 600; }
   .fbx-built p { margin: 0; }
   .fbx-built__meta { color: var(--ink-500); font-size: 12px; }
+  .fbx-built__meta a { color: inherit; text-decoration: underline; }
+  .fbx-built__merge { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--divider); }
+  .fbx-built__merge > span { flex: 1 1 240px; }
+  .fbx-built__merge strong { color: var(--ink-900); font-weight: 600; }
+  .fbx-btn--merge { padding: 9px 18px; border-color: transparent; background: var(--ink-900); color: #fff; font-size: 14px; font-weight: 600; }
+  .fbx-btn--merge:hover { background: var(--ink-900); filter: brightness(1.3); }
+  @media (max-width: 600px) { .fbx-btn--merge { flex: 1 1 100%; } }
   .fbx-btn--link { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
   .fbx-job { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--info-100); color: var(--info-700); font-size: 13px; }
   .fbx-job > span:not(.fbx-spin) { flex: 1; text-align: left; }
@@ -500,6 +507,8 @@ try {
     build?: {
       key?: string; option?: string; revision?: string; requestedAt?: string; runId?: string; candidate?: string; branch?: string;
       preview?: string; summary?: string; builtAt?: string; checks?: Record<string, { passed: boolean; seconds: number }>;
+      /** Set when a tester merged the build into dev (also recorded as interpretation.commit). */
+      merged?: { commit: string; at: string };
     };
     /** Interpretations proposed by the feedback-triage skill; the tester picks one. */
     proposals?: {
@@ -514,7 +523,7 @@ try {
   };
   /** A self-service job (Generate suggestions or Build) for one item, from GET /__feedback/api/automation. */
   type Job = { kind: 'suggest' | 'build'; state: 'queued' | 'running' | 'ready' | 'failed' | 'stale'; runId: string; startedAt: string; updatedAt: string; error?: string; mode?: 'generate' | 'regenerate'; option?: string };
-  type Automation = { enabled: boolean; builds?: boolean; limits?: { suggestBatch: number; buildBatch?: number }; jobs: Record<string, { suggest?: Job; build?: Job }> };
+  type Automation = { enabled: boolean; builds?: boolean; merge?: boolean; limits?: { suggestBatch: number; buildBatch?: number }; jobs: Record<string, { suggest?: Job; build?: Job }> };
   type Filter = 'new' | 'in_progress' | 'done';
   type View = 'feedback' | 'changelog' | 'notes';
 
@@ -539,6 +548,7 @@ try {
     warn: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    merge: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>',
     hammer: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15.4 22 11"/><path d="m20.9 11.1-1.7-1.7A2 2 0 0 1 18.6 8V7l-2.3-2.3a6 6 0 0 0-4.2-1.7H9l.9.8a6.2 6.2 0 0 1 2.1 4.6V10l2 2h1.2a2 2 0 0 1 1.4.6l1.7 1.7"/></svg>',
   };
 
@@ -618,6 +628,9 @@ try {
   const suggestable = () => entries.filter((entry) => entry.status === 'New' && !proposalOptions(entry).length && !jobActive(suggestJob(entry)));
   const canRegenerate = (entry: Entry) => automation.enabled && choosable(entry) && proposalOptions(entry).length > 0 && !entry.proposals?.chosen && !jobActive(suggestJob(entry));
   const built = (entry: Entry) => !!entry.build?.preview && entry.build.option === entry.proposals?.chosen;
+  /** A build a tester may merge into dev: in progress, checks passed, not merged or landed yet. */
+  const mergeable = (entry: Entry) => !!automation.merge && entry.status === 'In progress' && built(entry) && !entry.interpretation?.commit
+    && /^[0-9a-f]{40}$/.test(entry.build?.candidate || '') && Object.values(entry.build?.checks || {}).every((check) => check.passed);
   /** The chosen option can be built now (not built yet, no build running). */
   const canBuild = (entry: Entry) => !!automation.builds && ['New', 'In progress'].includes(entry.status) && !!entry.proposals?.chosen
     && proposalOptions(entry).some((option) => option.key === entry.proposals?.chosen) && !entry.interpretation?.commit && !built(entry) && !jobActive(buildJob(entry));
@@ -668,10 +681,21 @@ try {
     const result = entry.build;
     if (!built(entry) || !result?.preview || !/^https:\/\//.test(result.preview)) return '';
     const checks = Object.entries(result.checks || {}).map(([name, check]) => `astro ${escapeHtml(name)} ${check.passed ? 'passed' : 'failed'}`).join(' · ');
+    const merged = result.merged?.commit && /^[0-9a-f]{40}$/.test(result.merged.commit) ? result.merged.commit : '';
+    const where = merged
+      ? ` · merged into development as <a href="https://github.com/StefVanremoortele/irie-vibes/commit/${merged}" target="_blank" rel="noreferrer">${merged.slice(0, 7)}</a>`
+      : result.candidate ? ` · candidate ${escapeHtml(result.candidate.slice(0, 7))}, not on the test site yet` : '';
+    const merge = mergeable(entry)
+      ? `<div class="fbx-built__merge">
+          <span><strong>Works as you meant?</strong> Merge it into development: the test site shows it within a minute. Production stays as it is.</span>
+          <button type="button" class="fbx-btn fbx-btn--merge" data-merge-item="${entry.id}">${ICON.merge}Merge to development</button>
+        </div>`
+      : '';
     return `<div class="fbx-built">
         <div class="fbx-built__row"><strong>Option ${escapeHtml(result.option || '')} is built</strong><a class="fbx-btn fbx-btn--primary fbx-btn--link" href="${escapeHtml(result.preview)}" target="_blank" rel="noreferrer">Review preview ${ICON.open}</a></div>
         ${result.summary ? `<p>${escapeHtml(result.summary)}</p>` : ''}
-        <span class="fbx-built__meta">${checks}${result.candidate ? ` · candidate ${escapeHtml(result.candidate.slice(0, 7))}, not on the test site yet` : ''}${result.builtAt ? ` · <time datetime="${escapeHtml(result.builtAt)}" title="${new Date(result.builtAt).toLocaleString()}">${ago(result.builtAt)}</time>` : ''}</span>
+        <span class="fbx-built__meta">${checks}${where}${result.builtAt ? ` · <time datetime="${escapeHtml(result.builtAt)}" title="${new Date(result.builtAt).toLocaleString()}">${ago(result.builtAt)}</time>` : ''}</span>
+        ${merge}
       </div>`;
   }
 
@@ -701,6 +725,23 @@ try {
     if (refused.length) alert(refused.map((result: { id: string; error: string }) => `${result.id.slice(0, 8)}: ${result.error}`).join('\n'));
     void loadRunners();
     scheduleAutomation(2000);
+  }
+
+  async function mergeBuild(button: HTMLButtonElement) {
+    const id = button.dataset.mergeItem!;
+    const entry = entries.find((item) => item.id === id);
+    if (!entry || !confirm(`Merge option ${entry.build?.option || ''} into development?\n\nThe test site shows it within a minute. Production stays as it is.`)) return;
+    button.disabled = true;
+    button.lastChild!.textContent = 'Merging…';
+    const response = await fetch('/__feedback/api/automation/merge', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }),
+    }).catch(() => undefined);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    const result = (body.results || [])[0];
+    lastPayload = '';
+    await load();
+    render();
+    if (!response?.ok || result?.error) alert(result?.error || body.error || 'Could not merge. Try again.');
   }
 
   async function startSuggestions(ids: string[]) {
@@ -917,10 +958,12 @@ try {
     const committed = /^[0-9a-f]{7,40}$/.test(entry.interpretation?.commit || '');
     const progress = entry.status === 'Done'
       ? 'Built and accepted.'
-      : committed
+      : committed && entry.build?.merged?.commit === entry.interpretation?.commit
+        ? `Merged into development: it shows ${where} within a minute. Click <em>Accept change</em> when it works as you meant.`
+        : committed
         ? `Built: ready to check ${where}. Click <em>Accept change</em> when it works as you meant.`
         : previewed
-          ? 'Built as a preview. Review it, then click <em>Accept change</em> when it works as you meant.'
+          ? (mergeable(entry) ? 'Built as a preview. Review it, then merge it into development below.' : 'Built as a preview. Review it, then click <em>Accept change</em> when it works as you meant.')
           : jobActive(buildJob(entry)) ? 'Being built.' : 'Work on it has started.';
     const fresh = entry.status === 'New';
     // Building is the next step once a card is chosen: its own card with one clear button, not a link in the banner.
@@ -1144,6 +1187,8 @@ try {
       suggest.disabled = true;
       return startSuggestions([suggest.dataset.suggest!]);
     }
+    const mergeItem = target.closest<HTMLButtonElement>('[data-merge-item]');
+    if (mergeItem) return mergeBuild(mergeItem);
     const buildItem = target.closest<HTMLButtonElement>('[data-build-item]');
     if (buildItem) {
       buildItem.disabled = true;

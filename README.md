@@ -212,13 +212,24 @@ and `astro build` offline, without credentials and without the feedback tool
 result is a static preview at `FEEDBACK_PREVIEW_ORIGIN/<run>/` (a separate origin
 from the concept site, with no feedback routes or cookies; root-absolute links
 are rewritten into the run's folder) and a candidate commit on a local branch
-`feedback/<item>-<run>` in the `dev` checkout. That commit is never pushed: a
-maintainer lands it on `dev` and records `interpretation.commit`. `build` then
+`feedback/<item>-<run>` in the `dev` checkout. A build pushes nothing. `build` then
 holds `runId`, `candidate`, `branch`, `preview`, `summary` and `checks`, and
 the patch and check output are kept in `builds/<run>/` beside the job store.
-The item stays *In progress*: *Review preview*, then *Accept change* (Done). A
-failed build shows its reason and *Try again*. An item with
-`interpretation.commit` is never rebuilt.
+The item stays *In progress*: *Review preview*, then *Merge to development*,
+then *Accept change* (Done). A failed build shows its reason and *Try again*. An
+item with `interpretation.commit` is never rebuilt.
+
+**Merge to development** (where `FEEDBACK_MERGE_REMOTE` is set too; concept
+since 2026-12-04): a built item's card has *Merge to development*, open to anyone
+who can use `/feedback`, like Build. When `dev` has not moved since the build,
+the candidate commit the worker checked is pushed as it is; otherwise the change
+is combined with the newer `dev` (`git merge-tree`, no checkout, the commit names
+its `Candidate:`) and a conflict is refused with a message. Only `dev` is pushed,
+never forced, one merge at a time across both servers; the commit becomes
+`interpretation.commit` and `build.merged`, and `merge.json` is kept in
+`builds/<run>/`. Repeating a merge finds the change on `dev` and only records it.
+Merged code is then built by the concept deploy on the server itself, outside the
+isolated worker. Production (`main`) is untouched.
 
 `/feedback` is the inbox, with three tabs: *Feedback*, *Changelog* and
 *Developer notes*. The top right shows when the website last changed: the

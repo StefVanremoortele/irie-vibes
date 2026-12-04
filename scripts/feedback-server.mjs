@@ -27,8 +27,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { micromark } from 'micromark';
 import {
-  AutomationError, MAX_BUILD_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, parseIds, serveMedia,
-  startBuilds, startSuggestions,
+  AutomationError, MAX_BUILD_BATCH, MAX_MERGE_BATCH, MAX_SUGGEST_BATCH, automationRunners, automationStatus, checkOrigin, mergeBuilds,
+  parseIds, serveMedia, startBuilds, startSuggestions,
 } from './feedback-automation.mjs';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
@@ -344,7 +344,7 @@ async function regenerateIndex(dir) {
       lines.push(`> **AI interpretation** (${entry.interpretation.by || 'AI'}${entry.interpretation.commit ? `, fixed in ${entry.interpretation.commit}` : ''}):`, ...entry.interpretation.text.split('\n').map((line) => `> ${line}`), '');
     }
     if (entry.build?.preview) {
-      lines.push(`Build preview (option ${entry.build.option}, candidate ${String(entry.build.candidate || '').slice(0, 7)} on branch ${entry.build.branch} at ${String(entry.build.revision || '').slice(0, 7)}, not pushed): ${entry.build.preview}`, '');
+      lines.push(`Build preview (option ${entry.build.option}, candidate ${String(entry.build.candidate || '').slice(0, 7)} on branch ${entry.build.branch} at ${String(entry.build.revision || '').slice(0, 7)}, ${entry.build.merged?.commit ? `merged into dev as ${entry.build.merged.commit.slice(0, 7)}` : 'not pushed'}): ${entry.build.preview}`, '');
     }
     for (const comment of entry.comments || []) {
       lines.push(`> **${comment.author || 'Developer'}** (${comment.date}):`, ...comment.message.split('\n').map((line) => `> ${line.replace(/\]\(\/images\//g, '](./images/')}`), '');
@@ -571,6 +571,12 @@ async function handleApi(req, res, path) {
     checkOrigin(req);
     const ids = parseIds(await readJson(req), MAX_BUILD_BATCH);
     return send(res, 200, { results: await startBuilds(automationDeps(dir), ids) });
+  }
+  if (path === '/__feedback/api/automation/merge') {
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    checkOrigin(req);
+    const ids = parseIds(await readJson(req), MAX_MERGE_BATCH);
+    return send(res, 200, { results: await mergeBuilds(automationDeps(dir), ids) });
   }
   if (path === '/__feedback/api/notes') {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');

@@ -8,8 +8,15 @@
 // static preview on a separate origin (FEEDBACK_PREVIEW_ORIGIN/<run>/, files in
 // FEEDBACK_PREVIEW_DIR, no feedback routes or cookies) and a candidate commit on
 // a local branch `feedback/<item>-<run>` in AUTOMATION_SOURCE_REPO; the patch and
-// check output stay beside the job store. Nothing is pushed: the item stays In
-// progress until the tester accepts it.
+// check output stay beside the job store. Nothing is pushed by a build: the item
+// stays In progress until the tester accepts it.
+//
+// Merge (FEEDBACK_MERGE_REMOTE set): a tester merges a built item into `dev`. When
+// dev has not moved since the build, the checked candidate commit itself is pushed;
+// otherwise the change is combined with the newer dev (git merge-tree, no checkout)
+// and a conflict is refused. Only `dev` is ever pushed, never forced, one merge at a
+// time; the commit is recorded as `interpretation.commit`. Repeating a merge finds
+// the change already on dev and only records it.
 //
 // The browser only names item IDs. Everything sent to the platform (the bounded
 // snapshot of the entry, VISION.md and relevant source at a pinned dev revision,
@@ -32,7 +39,8 @@
 //      (default ~/.local/state/irie-vibes/automation.json),
 //      FEEDBACK_ALLOWED_ORIGINS (extra origins, comma separated, for local testing),
 //      AUTOMATION_SERVICE (name recorded as writer), AUTOMATION_DAILY_RUNS (default 50),
-//      FEEDBACK_PREVIEW_DIR and FEEDBACK_PREVIEW_ORIGIN (both set = Build is on).
+//      FEEDBACK_PREVIEW_DIR and FEEDBACK_PREVIEW_ORIGIN (both set = Build is on),
+//      FEEDBACK_MERGE_REMOTE (git URL of the site repository; set = Merge is on).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -48,6 +56,7 @@ export const SUGGEST_WORKFLOW = 'irie-feedback-suggestions';
 export const BUILD_WORKFLOW = 'irie-feedback-build';
 export const MAX_SUGGEST_BATCH = 5;
 export const MAX_BUILD_BATCH = 3;
+export const MAX_MERGE_BATCH = 3;
 const MAX_ACTIVE_SUGGEST = 5;
 const MAX_SENT_BUILDS = 1; // builds on the platform at a time; the rest wait here ("queued")
 const PREVIEW_KEEP = 30;
@@ -77,6 +86,7 @@ export class AutomationError extends Error {
 
 export const automationEnabled = () => Boolean(process.env.AGENT_PLATFORM_URL);
 export const buildsEnabled = () => automationEnabled() && Boolean(process.env.FEEDBACK_PREVIEW_DIR && process.env.FEEDBACK_PREVIEW_ORIGIN);
+export const mergeEnabled = () => buildsEnabled() && Boolean(process.env.FEEDBACK_MERGE_REMOTE);
 const serviceName = () => process.env.AUTOMATION_SERVICE || `pid-${process.pid}`;
 const dailyLimit = () => Number(process.env.AUTOMATION_DAILY_RUNS) || 50;
 
@@ -913,6 +923,139 @@ async function writeBuild(deps, claimed) {
   }
 }
 
+// ---- Merge: a built change onto dev ---------------------------------------------
+
+export function mergeBlocker(entry) {
+  if (entry.interpretation?.commit) return 'Already merged.';
+  const result = entry.build;
+  if (!result?.preview || !/^[0-9a-f]{40}$/.test(result.candidate || '') || !/^[0-9a-f]{40}$/.test(result.revision || '')) return 'Build it first.';
+  if (entry.status !== 'In progress') return 'Only feedback in progress can be merged.';
+  if (result.option !== entry.proposals?.chosen) return 'The choice changed after the build. Build again.';
+  if (Object.values(result.checks || {}).some((check) => !check?.passed)) return 'The checks of this build failed.';
+  return '';
+}
+
+// Waits for a lock file shared by both servers; a lock older than `staleMs` is taken over.
+async function withLock(lock, work, staleMs = 120000) {
+  await mkdir(dirname(lock), { recursive: true });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await (await open(lock, 'wx')).close();
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const info = await stat(lock).catch(() => null);
+      if (info && Date.now() - info.mtimeMs > staleMs) {
+        await rm(lock, { force: true });
+        continue;
+      }
+      if (attempt > 1200) throw new AutomationError(503, 'Another merge is running. Try again.');
+      await sleep(50);
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(lock, { force: true });
+  }
+}
+
+const remoteGit = (cwd, ...args) => run('git', args, {
+  cwd, maxBuffer: 8 * 1024 * 1024, timeout: 60000,
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes' },
+});
+const MERGE_AUTHOR = {
+  GIT_AUTHOR_NAME: 'Irie Vibes feedback', GIT_AUTHOR_EMAIL: 'feedback@irie-vibes.invalid',
+  GIT_COMMITTER_NAME: 'Irie Vibes feedback', GIT_COMMITTER_EMAIL: 'feedback@irie-vibes.invalid',
+};
+
+/** Merges built items into dev, one at a time: [{ id, commit, created } | { id, error }]. */
+export async function mergeBuilds(deps, ids) {
+  if (!mergeEnabled()) throw new AutomationError(503, 'Merging is not available here.');
+  await deps.pullLatest();
+  const results = [];
+  for (const id of ids) {
+    results.push(await withLock(`${storeFile()}.merge.lock`, () => mergeOne(deps, id)));
+  }
+  return results;
+}
+
+async function mergeOne(deps, id) {
+  let entry;
+  try {
+    entry = await deps.readEntry(id);
+  } catch {
+    return { id, error: 'Feedback item not found.' };
+  }
+  if (entry.build?.merged?.commit && entry.interpretation?.commit === entry.build.merged.commit) return { id, commit: entry.build.merged.commit, created: false };
+  const blocker = mergeBlocker(entry);
+  if (blocker) return { id, error: blocker };
+  const repo = sourceRepo();
+  const remote = process.env.FEEDBACK_MERGE_REMOTE;
+  const { candidate, revision } = entry.build;
+  // Only the commit this server made from the worker's files: one commit on top of the pinned revision, site files only.
+  const parent = await git(repo, 'rev-parse', '--verify', '--quiet', `${candidate}^`).then((out) => out.stdout.trim(), () => '');
+  if (parent !== revision) return { id, error: 'The built change is missing on the server. Build it again.' };
+  const changed = (await git(repo, 'diff', '--name-only', '--no-renames', revision, candidate)).stdout.split('\n').filter(Boolean);
+  if (!changed.length || changed.some((path) => !EDIT_PATH.test(path))) return { id, error: 'The built change touches files that cannot be merged.' };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await remoteGit(repo, 'fetch', '--quiet', '--no-tags', remote, '+refs/heads/dev:refs/feedback-merge/dev');
+    } catch {
+      return { id, error: 'Could not reach the site repository. Try again.' };
+    }
+    const dev = (await git(repo, 'rev-parse', 'refs/feedback-merge/dev')).stdout.trim();
+    // Merged before (the record was lost): find it on dev and only record it.
+    const ancestor = await git(repo, 'merge-base', '--is-ancestor', candidate, dev).then(() => true, () => false);
+    const earlier = ancestor ? candidate : (await git(repo, 'log', '--format=%H', '-F', `--grep=Candidate: ${candidate}`, dev, '--not', revision).catch(() => ({ stdout: '' }))).stdout.split('\n')[0];
+    if (earlier) return recordMerge(deps, entry, earlier, dev, false);
+    let merged = candidate;
+    if (dev !== revision) {
+      let tree;
+      try {
+        tree = (await git(repo, 'merge-tree', '--write-tree', `--merge-base=${revision}`, dev, candidate)).stdout.split('\n')[0].trim();
+      } catch (error) {
+        if (error.code === 1) return { id, error: 'This change conflicts with newer changes on development. Ask the developer to merge it.' };
+        throw error;
+      }
+      const message = `${(await git(repo, 'log', '-1', '--format=%B', candidate)).stdout.trimEnd()}\nCandidate: ${candidate}\n`;
+      merged = (await runInput('git', ['commit-tree', tree, '-p', dev, '-F', '-'], message, { cwd: repo, env: { ...process.env, ...MERGE_AUTHOR } })).trim();
+    }
+    try {
+      await remoteGit(repo, 'push', '--quiet', remote, `${merged}:refs/heads/dev`);
+    } catch (error) {
+      if (/rejected|non-fast-forward|fetch first/i.test(String(error.stderr || ''))) continue; // dev moved meanwhile: merge again on top
+      return { id, error: 'Could not push to the site repository. Try again.' };
+    }
+    return recordMerge(deps, entry, merged, dev, true);
+  }
+  return { id, error: 'Development kept changing. Try again.' };
+}
+
+async function recordMerge(deps, entry, commit, base, created) {
+  const at = now();
+  if (entry.build.runId) {
+    const evidence = join(buildsDir(), entry.build.runId);
+    await mkdir(evidence, { recursive: true });
+    await writeFile(join(evidence, 'merge.json'), `${JSON.stringify({ item: entry.id, commit, base, candidate: entry.build.candidate, created, at }, null, 2)}\n`);
+  }
+  try {
+    await deps.commitEntry(entry.id, (current) => {
+      if (current.interpretation?.commit === commit) return null;
+      if (current.build?.candidate !== entry.build.candidate) throw new StaleResult();
+      return {
+        ...current,
+        interpretation: { ...(current.interpretation || {}), commit },
+        build: { ...current.build, merged: { commit, at } },
+      };
+    }, `Merge feedback into dev: ${entry.id}`);
+  } catch {
+    // On dev already; a new click records it.
+    return { id: entry.id, error: 'Merged, but the feedback item could not be updated. Click Merge again to record it.' };
+  }
+  return { id: entry.id, commit, created };
+}
+
 let syncing;
 let lastSync = 0;
 
@@ -957,7 +1100,7 @@ export async function automationStatus(deps) {
   for (const job of Object.values(jobs)) {
     out[job.item] = { ...(out[job.item] || {}), [job.kind]: publicJob(job) };
   }
-  return { enabled: true, builds: buildsEnabled(), limits: { suggestBatch: MAX_SUGGEST_BATCH, buildBatch: MAX_BUILD_BATCH }, jobs: out };
+  return { enabled: true, builds: buildsEnabled(), merge: mergeEnabled(), limits: { suggestBatch: MAX_SUGGEST_BATCH, buildBatch: MAX_BUILD_BATCH }, jobs: out };
 }
 
 // Active jobs as runners, so /feedback shows its working frame.
