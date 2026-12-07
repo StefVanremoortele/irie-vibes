@@ -90,11 +90,6 @@
   ],
   "socials": [
     {
-      "label": "Homepage",
-      "href": "https://www.irievibes.be",
-      "icon": "/assets/IV WS Socials Home.webp"
-    },
-    {
       "label": "Facebook",
       "href": "https://www.facebook.com/IrieVibesRootsFestival",
       "icon": "/assets/IV WS Socials Fb.webp"
@@ -113,6 +108,11 @@
       "label": "Spotify",
       "href": "https://open.spotify.com/user/g8ixeapl5313lbru3b9o7ygdk",
       "icon": "/assets/IV WS Socials Sf.webp"
+    },
+    {
+      "label": "Homepage",
+      "href": "https://www.irievibes.be",
+      "icon": "/assets/IV WS Socials Home.webp"
     }
   ]
 }
