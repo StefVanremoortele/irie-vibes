@@ -437,10 +437,16 @@ collections:
             widget: list
             collapsed: true
             minimize_collapsed: true
+            summary: "{{fields.label}}"
+            hint: "The list sets the default order: top to bottom on the Socials page and left to right in the footer. Use the order fields to change either order."
             fields:
               - { name: label, label: "Label", widget: string }
               - { name: href, label: "URL", widget: string }
               - { name: icon, label: "Icon", widget: image }
+              - { name: showInFooter, label: "Show in footer", widget: boolean, default: true, required: false }
+              - { name: showOnSocialsPage, label: "Show on Socials page", widget: boolean, default: true, required: false }
+              - { name: footerOrder, label: "Footer order", widget: number, value_type: int, min: 1, required: false, hint: "Lower numbers appear first. Leave blank to use this link's position in the list (1 = first)." }
+              - { name: socialsPageOrder, label: "Socials page order", widget: number, value_type: int, min: 1, required: false, hint: "Lower numbers appear first. Leave blank to use this link's position in the list (1 = first)." }
 
       - name: sponsors
         label: "Sponsors"

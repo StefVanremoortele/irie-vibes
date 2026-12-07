@@ -15,12 +15,16 @@ export interface NavItem {
   showInMenu?: boolean;
 }
 
-/** A social channel shown in the footer. */
+/** A social link managed in Site settings. */
 export interface Social {
   label: string;
   href: string;
   /** Icon image (public asset path or remote URL). */
   icon: string;
+  showInFooter?: boolean;
+  showOnSocialsPage?: boolean;
+  footerOrder?: number;
+  socialsPageOrder?: number;
 }
 
 /** The three festival stages. */

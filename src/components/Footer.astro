@@ -1,5 +1,5 @@
 ---
-import { site, socials } from '../data/site';
+import { site, footerSocials } from '../data/site';
 import { sponsorsMain, sponsorsReg } from '../data/sponsors';
 ---
 
@@ -55,7 +55,7 @@ import { sponsorsMain, sponsorsReg } from '../data/sponsors';
     </div>
     <div class="footer__socials">
       {
-        socials.map((s) => (
+        footerSocials.map((s) => (
           <a class="footer__social" href={s.href} target="_blank" rel="noopener noreferrer" aria-label={s.label}>
             <img src={s.icon} alt={s.label} loading="lazy" />
           </a>

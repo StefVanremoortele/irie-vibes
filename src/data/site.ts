@@ -35,7 +35,7 @@ function backgroundColor(value: string | undefined): string | undefined {
 }
 
 type HeaderShadow = { enabled?: boolean; height?: number; top?: number | null };
-const headerShadow = (siteData as { headerShadow?: HeaderShadow }).headerShadow ?? {};
+const headerShadow = (siteData as { headerShadow?: HeaderShadow | null }).headerShadow ?? {};
 function pixels(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(2000, value)) : fallback;
 }
@@ -113,12 +113,25 @@ export const menuPages: { slug: string; label: string }[] = [
   ).values(),
 ];
 
-/** Social channels (footer). */
-export const socials: Social[] = siteData.socials.map((s) => ({
-  label: s.label,
-  href: s.href,
-  icon: assetUrl(s.icon),
+/** Social links in CMS list order, also used by other content pages. */
+export const socials: Social[] = siteData.socials.map((social: Social) => ({
+  ...social,
+  icon: assetUrl(social.icon),
 }));
+
+function socialsFor(
+  visibility: 'showInFooter' | 'showOnSocialsPage',
+  orderField: 'footerOrder' | 'socialsPageOrder',
+): Social[] {
+  return socials
+    .map((social, index) => ({ social, order: social[orderField] ?? index + 1, index }))
+    .filter(({ social }) => social[visibility] !== false)
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .map(({ social }) => social);
+}
+
+export const footerSocials = socialsFor('showInFooter', 'footerOrder');
+export const socialsPageLinks = socialsFor('showOnSocialsPage', 'socialsPageOrder');
 
 /** Home page content — content/home.json ("Home" under Content pages in the CMS). */
 export const home = {
