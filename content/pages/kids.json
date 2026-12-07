@@ -1,7 +1,7 @@
 {
   "slug": "kids",
   "title": "Kids corner",
-  "hero": "/assets/heroes/hero-kids.png",
+  "hero": "/assets/IV WS Hero Kids Corner.webp",
   "showHero": true,
   "blocks": [
     {
@@ -24,5 +24,6 @@
       "type": "p",
       "html": "Woven wristband for your kids are available on Saturday at the infostand"
     }
-  ]
+  ],
+  "showSocials": false
 }
