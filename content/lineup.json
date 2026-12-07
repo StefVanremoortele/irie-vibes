@@ -1,7 +1,7 @@
 {
   "hero": "/assets/IV WS Hero Line up.webp",
   "showHero": true,
-  "actHero": "/assets/heroes/hero-lineup.png",
+  "actHero": "",
   "showActHero": true,
   "stages": [
     {
