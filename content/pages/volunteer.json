@@ -1,7 +1,7 @@
 {
   "slug": "volunteer",
   "title": "Volunteer",
-  "hero": "/assets/heroes/hero-volunteer.png",
+  "hero": "/assets/IV WS Hero Volunteer.webp",
   "showHero": true,
   "blocks": [
     {
@@ -12,5 +12,6 @@
       "type": "p",
       "html": "Click here to <a href=\"mailto:info@irievibes.be\">volunteer</a>."
     }
-  ]
+  ],
+  "showSocials": false
 }
