@@ -92,27 +92,47 @@
     {
       "label": "Facebook",
       "href": "https://www.facebook.com/IrieVibesRootsFestival",
-      "icon": "/assets/IV WS Socials Fb.webp"
+      "icon": "/assets/IV WS Socials Fb.webp",
+      "showInFooter": true,
+      "showOnSocialsPage": true,
+      "footerOrder": 1,
+      "socialsPageOrder": 2
     },
     {
       "label": "Instagram",
       "href": "https://www.instagram.com/irievibesroots/",
-      "icon": "/assets/IV WS Socials Ig.webp"
+      "icon": "/assets/IV WS Socials Ig.webp",
+      "showInFooter": true,
+      "showOnSocialsPage": true,
+      "footerOrder": 2,
+      "socialsPageOrder": 3
     },
     {
       "label": "YouTube",
       "href": "https://www.youtube.com/@irievibesrootsfestival9001",
-      "icon": "/assets/IV WS Socials Yt.webp"
+      "icon": "/assets/IV WS Socials Yt.webp",
+      "showInFooter": true,
+      "showOnSocialsPage": true,
+      "footerOrder": 3,
+      "socialsPageOrder": 4
     },
     {
       "label": "Spotify",
       "href": "https://open.spotify.com/user/g8ixeapl5313lbru3b9o7ygdk",
-      "icon": "/assets/IV WS Socials Sf.webp"
+      "icon": "/assets/IV WS Socials Sf.webp",
+      "showInFooter": true,
+      "showOnSocialsPage": true,
+      "footerOrder": 4,
+      "socialsPageOrder": 5
     },
     {
       "label": "Homepage",
       "href": "https://www.irievibes.be",
-      "icon": "/assets/IV WS Socials Home.webp"
+      "icon": "/assets/IV WS Socials Home.webp",
+      "showInFooter": false,
+      "showOnSocialsPage": true,
+      "footerOrder": null,
+      "socialsPageOrder": 1
     }
   ]
 }
