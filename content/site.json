@@ -92,22 +92,27 @@
     {
       "label": "Facebook",
       "href": "https://www.facebook.com/IrieVibesRootsFestival",
-      "icon": "/assets/site/social-facebook.png"
+      "icon": "/assets/IV WS Socials Fb.webp"
     },
     {
       "label": "Instagram",
       "href": "https://www.instagram.com/irievibesroots/",
-      "icon": "/assets/site/social-instagram.png"
+      "icon": "/assets/IV WS Socials Ig.webp"
     },
     {
       "label": "YouTube",
       "href": "https://www.youtube.com/@irievibesrootsfestival9001",
-      "icon": "/assets/site/social-youtube.png"
+      "icon": "/assets/IV WS Socials Yt.webp"
     },
     {
       "label": "Spotify",
       "href": "https://open.spotify.com/user/g8ixeapl5313lbru3b9o7ygdk",
-      "icon": "/assets/site/social-spotify.png"
+      "icon": "/assets/IV WS Socials Sf.webp"
+    },
+    {
+      "label": "Website",
+      "href": "https://www.irievibes.be",
+      "icon": "/assets/IV WS Socials Home.webp"
     }
   ]
 }
