@@ -13,6 +13,7 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
 
       {useCustomHtml ? <div class="copy copy--center custom-html" set:html={customHtml} /> : <>
       <div class="schedule" aria-label="Festival timetable">
+      <div class="schedule__cover" aria-hidden="true"></div>
       <div class="stagebar stage-labels iv-desk">
         {
           stages.map((stage) => (
@@ -66,11 +67,43 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
   .lineup {
     width: 100%;
   }
+  .schedule {
+    --lineup-feather: 14px;
+  }
+  .stagebar::before,
+  .day__head::before,
+  .day__stagelabel::before,
+  .schedule__cover::before {
+    content: '';
+    position: absolute;
+    inset: 0 calc(-1 * var(--lineup-feather)) -8px;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--surface);
+    mask-image:
+      linear-gradient(to right, transparent, #000 var(--lineup-feather), #000 calc(100% - var(--lineup-feather)), transparent),
+      linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
+    mask-composite: intersect;
+  }
+  /* A zero-height sticky layer bridges the gap above the timetable, even between days. */
+  .schedule__cover {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 25;
+    height: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .schedule__cover[data-active] {
+    visibility: visible;
+  }
+  .schedule__cover::before {
+    top: calc(-1 * var(--header-h));
+  }
   .stagebar {
     position: sticky;
     top: var(--header-h);
     z-index: 20;
-    background: var(--surface);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
@@ -104,7 +137,6 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
     position: sticky;
     top: calc(var(--header-h) + var(--stage-label-height));
     z-index: 15;
-    background: var(--surface);
     padding: 10px 0 12px;
     text-align: center;
     margin-bottom: 12px;
@@ -205,10 +237,11 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
       position: sticky;
       top: calc(var(--header-h) + var(--day-heading-height));
       z-index: 10;
-      background: var(--surface);
       padding: 10px 0;
       margin-bottom: 0;
-      border-bottom: 1px solid var(--border-soft);
+    }
+    .day__stagelabel::before {
+      bottom: 0;
     }
     .day__col {
       gap: 0;
@@ -221,6 +254,22 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
     const schedule = document.querySelector<HTMLElement>('.schedule');
     if (!schedule) return;
     const stageLabels = schedule.querySelector<HTMLElement>('.stage-labels');
+    const firstDayHeading = schedule.querySelector<HTMLElement>('.day-heading');
+    const cover = schedule.querySelector<HTMLElement>('.schedule__cover');
+    const updateCover = () => {
+      if (!cover) return;
+      const heading = stageLabels?.offsetHeight ? stageLabels : firstDayHeading;
+      const stickyTop = Number.parseFloat(getComputedStyle(cover).top);
+      cover.toggleAttribute('data-active', !!heading && heading.getBoundingClientRect().top <= stickyTop + 0.5);
+    };
+    let coverFrame: number | undefined;
+    const queueCoverUpdate = () => {
+      if (coverFrame !== undefined) return;
+      coverFrame = requestAnimationFrame(() => {
+        coverFrame = undefined;
+        updateCover();
+      });
+    };
     const update = () => {
       if (stageLabels) {
         schedule.style.setProperty('--stage-label-height', `${stageLabels.getBoundingClientRect().height}px`);
@@ -229,7 +278,10 @@ import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../dat
         const heading = day.querySelector<HTMLElement>('.day-heading');
         if (heading) day.style.setProperty('--day-heading-height', `${heading.getBoundingClientRect().height}px`);
       });
+      queueCoverUpdate();
     };
+    window.addEventListener('scroll', queueCoverUpdate, { passive: true });
+    window.addEventListener('resize', queueCoverUpdate);
     update();
     document.fonts?.ready.then(update);
     const observer = new ResizeObserver(update);
