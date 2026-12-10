@@ -3,8 +3,8 @@
   "title": "When",
   "hero": "/assets/IV WS Hero When.webp",
   "showHero": true,
-  "heroOffsetSmall": 20,
-  "heroOffsetWide": 30,
+  "heroOffsetSmall": 30,
+  "heroOffsetWide": 20,
   "blocks": [
     {
       "type": "p",
