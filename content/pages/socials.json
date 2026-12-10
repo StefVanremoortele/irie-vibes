@@ -1,8 +1,10 @@
 {
   "slug": "socials",
-  "title": "Socials",
+  "title": "",
   "hero": "",
   "showHero": true,
+  "heroOffsetSmall": 0,
+  "heroOffsetWide": 0,
   "blocks": [
     {
       "type": "p",
