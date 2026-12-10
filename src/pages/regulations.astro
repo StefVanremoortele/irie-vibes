@@ -2,7 +2,7 @@
 import { inlineHtml, paragraphsHtml } from '../lib/richtext';
 import Base from '../layouts/Base.astro';
 import Hero from '../components/Hero.astro';
-import { regulations } from '../data/regulations';
+import { regulations, regulationsTitle } from '../data/regulations';
 import { heroImages, heroOffsets } from '../data/pages';
 ---
 
@@ -10,6 +10,7 @@ import { heroImages, heroOffsets } from '../data/pages';
   <div class="regs-page">
   <Hero src={heroImages.regulations} alt="Festival & Camping Regulations" size="md" offset={heroOffsets.regulations} />
   <div class="section section--wide regs rich">
+    {regulationsTitle && <h1 class="title">{regulationsTitle}</h1>}
     {
       regulations.map((sec) => (
         <div class="regs__section">

@@ -51,11 +51,12 @@ collections:
         label: "Home"
         file: "content/home.json"
         fields:
+          - { name: title, label: "Title", widget: string, required: false }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
           - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
           - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
-          - { name: datesLabel, label: "Dates label", widget: string }
+          - { name: datesLabel, label: "Dates label", widget: string, required: false }
           - { name: showCountdown, label: "Show countdown", widget: boolean, default: true }
           - { name: festivalDate, label: "Gates open (countdown target)", widget: datetime, format: "YYYY-MM-DDTHH:mm:ss" }
           - { name: intro, label: "Intro text", widget: text, hint: "Enter = new line, empty line = new paragraph. Allows `<strong>bold</strong>` and `<a href=\"…\">link</a>`." }
@@ -331,6 +332,7 @@ collections:
         label: "Regulations"
         file: "content/regulations.json"
         fields:
+          - { name: title, label: "Title", widget: string, required: false }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
           - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }

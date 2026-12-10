@@ -137,7 +137,8 @@ export const socialsPageLinks = socialsFor('showOnSocialsPage', 'socialsPageOrde
 
 /** Home page content — content/home.json ("Home" under Content pages in the CMS). */
 export const home = {
-  datesLabel: homeData.datesLabel,
+  title: (homeData as { title?: string | null }).title?.trim(),
+  datesLabel: (homeData as { datesLabel?: string | null }).datesLabel?.trim(),
   festivalDate: homeData.festivalDate,
   intro: homeData.intro,
   showCountdown: homeData.showCountdown,
