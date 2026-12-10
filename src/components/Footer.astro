@@ -221,4 +221,18 @@ import { sponsorsMain, sponsorsReg } from '../data/sponsors';
     object-fit: contain;
     display: block;
   }
+
+  @media (width < 640px) {
+    .footer__bottom {
+      flex-flow: column nowrap;
+      justify-content: center;
+      text-align: center;
+    }
+    .footer__socials {
+      order: -1;
+    }
+    .footer__credit {
+      flex-direction: column;
+    }
+  }
 </style>
