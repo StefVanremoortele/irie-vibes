@@ -90,7 +90,10 @@ export interface HeroOffset {
 
 export interface ContentPage {
   slug: string;
+  /** Page title with a fallback for metadata. */
   title: string;
+  /** Visible page heading, omitted when no title is entered in the CMS. */
+  heading?: string;
   /** Undefined when the page has no hero (none chosen, or switched off). */
   hero?: string;
   heroOffset: HeroOffset;

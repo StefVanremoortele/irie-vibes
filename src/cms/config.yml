@@ -106,7 +106,7 @@ collections:
         file: "content/pages/tickets.json"
         fields:
           - { name: slug, label: "Slug", widget: hidden }
-          - { name: title, label: "Title", widget: string }
+          - { name: title, label: "Title", widget: string, required: false }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
           - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
@@ -150,7 +150,7 @@ collections:
         file: "content/pages/when.json"
         fields: &contentPageFields
           - { name: slug, label: "Slug", widget: hidden }
-          - { name: title, label: "Title", widget: string }
+          - { name: title, label: "Title", widget: string, required: false }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
           - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
@@ -169,7 +169,7 @@ collections:
         description: "The Google Maps tile uses the location in Site settings."
         fields:
           - { name: slug, label: "Slug", widget: hidden }
-          - { name: title, label: "Title", widget: string }
+          - { name: title, label: "Title", widget: string, required: false }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
           - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }

@@ -12,7 +12,7 @@ const page = contentPages.where;
   <div class="where">
     <Hero src={page.hero} alt="Route to the festival" size="md" offset={page.heroOffset} />
     <div class="section section--page">
-      <h1 class="title">{page.title}</h1>
+      {page.heading && <h1 class="title">{page.heading}</h1>}
       <div class="copy copy--center where__copy">
         <CopyBlocks blocks={page.blocks} />
       </div>

@@ -35,9 +35,10 @@ const pageModules = import.meta.glob<PageSource>('/content/pages/*.json', {
 });
 
 function toContentPage(slug: string, p: PageSource, fallbackTitle = slug): ContentPage {
-  const title = p.title?.trim() || fallbackTitle;
+  const heading = p.title?.trim() || undefined;
+  const title = heading ?? fallbackTitle;
   const customHtml = p.useCustomHtml === true && p.customHtml?.trim() ? p.customHtml : undefined;
-  return { slug, title, hero: heroUrl(p, title), heroOffset: heroOffset(p), blocks: p.blocks ?? [], showSocials: p.showSocials === true, customHtml };
+  return { slug, title, heading, hero: heroUrl(p, title), heroOffset: heroOffset(p), blocks: p.blocks ?? [], showSocials: p.showSocials === true, customHtml };
 }
 
 const pageSources: Record<string, PageSource> = Object.fromEntries(
@@ -48,7 +49,7 @@ export const contentPages: Record<string, ContentPage> = Object.fromEntries(
   Object.entries(pageSources).map(([slug, p]) => [slug, toContentPage(slug, p)]),
 );
 
-/** Pages made from menu links (see menuPages): empty, titled after the menu label, until edited in the CMS. */
+/** Pages made from menu links (see menuPages), with the menu label as the metadata fallback. */
 export const menuContentPages: ContentPage[] = menuPages.map(({ slug, label }) => toContentPage(slug, pageSources[slug] ?? {}, label));
 
 /** Hero images for the bespoke pages (home, line-up, act, about, regulations). */
