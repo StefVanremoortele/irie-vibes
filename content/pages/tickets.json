@@ -23,38 +23,46 @@
         },
         {
           "left": "<strong>Weekend</strong>",
-          "right": "60€ presale, 70€ at the gates"
+          "right": "65€ presale, 80€ at the gates"
         },
         {
           "left": "<strong>Friday</strong>",
-          "right": "30€ presale, 40€ at the gates"
+          "right": "45€ presale, 60€ at the gates"
         },
         {
           "left": "<strong>Saturday</strong>",
-          "right": "40€ presale, 50€ at the gates"
-        }
-      ]
-    },
-    {
-      "type": "cols",
-      "rows": [
-        {
-          "left": "<strong>Camping per person</strong>",
-          "right": "20€ at the gates only"
-        },
-        {
-          "left": "<strong>Parking vehicle</strong>",
-          "right": "15€ at the gates only"
-        },
-        {
-          "left": "<strong>Camping vehicle</strong>",
-          "right": "15€ at the gates only"
+          "right": "55€ presale, 70€ at the gates"
         }
       ]
     },
     {
       "type": "p",
+      "html": "Camping is included in all tickets."
+    },
+    {
+      "type": "cols",
+      "rows": [
+        {
+          "left": "<strong>Vehicle</strong> parking or camping",
+          "right": "10€ at the gates only"
+        }
+      ]
+    },
+    {
+      "type": "p",
+      "html": "Park on the camping when sleeping in your vehicle. Sleeping in vehicles on the parking is not allowed."
+    },
+    {
+      "type": "p",
       "html": "Free entrance for children up to 14 years old."
+    },
+    {
+      "type": "p",
+      "html": "Free entrance for persons with Vrijetijdspas Kortemark."
+    },
+    {
+      "type": "p",
+      "html": "Kortemark residents only pay 15€/day with proof of residence."
     },
     {
       "type": "p",
