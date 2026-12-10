@@ -1,8 +1,12 @@
 {
   "hero": "/assets/IV WS Hero Line up.webp",
   "showHero": true,
+  "heroOffsetSmall": 0,
+  "heroOffsetWide": 0,
   "actHero": "",
   "showActHero": true,
+  "actHeroOffsetSmall": 0,
+  "actHeroOffsetWide": 0,
   "stages": [
     {
       "key": "inner",
@@ -40,6 +44,6 @@
       "order": 2
     }
   ],
-  "useCustomHtml": true,
+  "useCustomHtml": false,
   "customHtml": "Soon to be announced."
 }
