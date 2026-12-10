@@ -446,7 +446,7 @@ collections:
             summary: "{{fields.label}}"
             hint: "Top to bottom is the order of the burger menu. Switch off \"Show in burger menu\" to keep a page out of the menu."
             fields:
-              - { name: label, label: "Label", widget: string }
+              - { name: label, label: "Burgermenu label", widget: string }
               - { name: href, label: "Link", widget: string, hint: "A page of this site (/tickets) or a full address (https://…). A link like /info-markt to a page the site doesn't have yet creates that page (empty, with header and footer); after saving, reload the admin to find it under Content pages." }
               - { name: showInMenu, label: "Show in burger menu", widget: boolean, default: true, required: false }
           - name: socials
