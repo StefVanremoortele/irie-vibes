@@ -5,7 +5,7 @@ import Hero from './Hero.astro';
 import { paragraphsHtml } from '../lib/richtext';
 import Countdown from './Countdown.astro';
 import { site, home } from '../data/site';
-import { heroImages } from '../data/pages';
+import { heroImages, heroOffsets } from '../data/pages';
 
 const aftermovieId = (() => {
   try {
@@ -17,7 +17,7 @@ const aftermovieId = (() => {
 ---
 
 <div class="home">
-  <Hero src={heroImages.home} alt="Festival grounds at night" size="lg" />
+  <Hero src={heroImages.home} alt="Festival grounds at night" size="lg" offset={heroOffsets.home} />
   <div class="home__body">
     <h1 class="home__title">{site.name}</h1>
     <p class="home__dates">{home.datesLabel}</p>

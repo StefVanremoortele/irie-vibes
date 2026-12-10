@@ -3,6 +3,7 @@ import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { site } from '../data/site';
+import { headerBanner, WIDE_MIN } from '../data/header';
 import { assetUrl } from '../lib/assets';
 
 interface Props {
@@ -52,6 +53,10 @@ const path = Astro.url.pathname;
       />
     )}
     {site.backgroundColor && <style is:inline set:html={`html:root{--surface:${site.backgroundColor}}`} />}
+    <style
+      is:inline
+      set:html={`html:root{--header-h:${headerBanner.smallEnd}vw}@media (min-width:${WIDE_MIN}px){html:root{--header-h:${headerBanner.wideEnd}vw}}`}
+    />
     <slot name="head" />
   </head>
   <body>

@@ -16,6 +16,7 @@
   "backgroundColor": "#150E0E",
   "assets": {
     "headerBanner": "/assets/sm 27 IV WS Header Smallscreens.webp",
+    "headerBannerWide": "/assets/sm 27 IV WS Header Widescreens.webp",
     "footerBg": "/assets/IV WS Footer 150E0E.webp",
     "greenforward": "/assets/IV WS Greenforward Logo Klein.webp",
     "ticketButton": "",

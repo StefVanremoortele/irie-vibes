@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Hero from '../components/Hero.astro';
-import { heroImages } from '../data/pages';
+import { heroImages, heroOffsets } from '../data/pages';
 import {
   greenforward,
   initiatives,
@@ -24,7 +24,7 @@ const startEdition = editionOptions[startIndex];
 
 <Base title="All about Irie Vibes">
   <div class="about">
-    <Hero src={heroImages.about} alt="All about Irie Vibes" size="sm" />
+    <Hero src={heroImages.about} alt="All about Irie Vibes" size="sm" offset={heroOffsets.about} />
     <div class="section section--mid">
       <h1 class="title">All about Irie Vibes</h1>
 

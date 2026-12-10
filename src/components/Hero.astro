@@ -1,11 +1,19 @@
 ---
+import type { HeroOffset } from '../data/types';
+
 interface Props {
   /** Empty when the page has no hero image: nothing is rendered. */
   src?: string;
   alt: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Distance from the header in px per screen size (CMS: Hero offset small/wide screens). */
+  offset?: HeroOffset;
 }
-const { src, alt, size = 'md' } = Astro.props;
+const { src, alt, size = 'md', offset } = Astro.props;
+const style = [
+  offset?.small ? `--hero-offset-small:${offset.small}px` : '',
+  offset?.wide ? `--hero-offset-wide:${offset.wide}px` : '',
+].filter(Boolean).join(';') || undefined;
 ---
 
-{src && <img class={`hero hero--${size}`} src={src} alt={alt} />}
+{src && <img class={`hero hero--${size}`} src={src} alt={alt} style={style} />}

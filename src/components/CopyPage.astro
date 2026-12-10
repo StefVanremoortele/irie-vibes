@@ -13,7 +13,7 @@ const socialLinks = page.slug === 'socials' ? socialsPageLinks : socials;
 ---
 
 <div class="content-page">
-  <Hero src={page.hero} alt={page.title} size="md" />
+  <Hero src={page.hero} alt={page.title} size="md" offset={page.heroOffset} />
   <div class={`section section--${width}`}>
     <h1 class="title">{page.title}</h1>
     {

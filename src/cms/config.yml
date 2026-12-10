@@ -53,6 +53,8 @@ collections:
         fields:
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - { name: datesLabel, label: "Dates label", widget: string }
           - { name: showCountdown, label: "Show countdown", widget: boolean, default: true }
           - { name: festivalDate, label: "Gates open (countdown target)", widget: datetime, format: "YYYY-MM-DDTHH:mm:ss" }
@@ -72,8 +74,12 @@ collections:
         fields:
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - { name: actHero, label: "Act pages: hero image", widget: image, required: false, hint: "Banner at the top of every act's detail page. Leave empty for no banner." }
           - { name: showActHero, label: "Act pages: show hero image", widget: boolean, default: true, required: false }
+          - { name: actHeroOffsetSmall, label: "Act pages: hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the act pages' hero image down from the header on screens narrower than 900 px; a negative number moves it up." }
+          - { name: actHeroOffsetWide, label: "Act pages: hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - name: stages
             label: "Stages"
             widget: list
@@ -103,6 +109,8 @@ collections:
           - { name: title, label: "Title", widget: string }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - name: blocks
             label: "Content blocks"
             widget: list
@@ -145,6 +153,8 @@ collections:
           - { name: title, label: "Title", widget: string }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - name: blocks
             label: "Content blocks"
             widget: list
@@ -162,6 +172,8 @@ collections:
           - { name: title, label: "Title", widget: string }
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - { name: circulatieplan, label: "Circulation plan", widget: image, required: false, hint: "Shown next to the map. Leave empty to show only the map." }
           - name: blocks
             label: "Content blocks"
@@ -192,6 +204,8 @@ collections:
         fields:
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - name: order
             label: "Category order"
             widget: list
@@ -319,6 +333,8 @@ collections:
         fields:
           - { name: hero, label: "Hero image", widget: image, required: false, hint: "Banner at the top of this page. Leave empty for no banner." }
           - { name: showHero, label: "Show hero image", widget: boolean, default: true, required: false, hint: "Switch off to hide the banner without removing the image." }
+          - { name: heroOffsetSmall, label: "Hero offset small screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "Moves the hero image down from the header on screens narrower than 900 px; a negative number moves it up. Empty or 0: no offset." }
+          - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - name: sections
             label: "Sections"
             widget: list
@@ -405,7 +421,7 @@ collections:
             collapsed: true
             required: false
             fields:
-              - { name: enabled, label: "Show shadow", widget: boolean, default: true, required: false }
+              - { name: enabled, label: "Show shadow", widget: boolean, default: false, required: false, hint: "A dark gradient just below the header. Off unless switched on." }
               - { name: height, label: "Height (px)", widget: number, value_type: int, min: 0, max: 2000, default: 40, required: false }
               - { name: top, label: "Top position (px)", widget: number, value_type: int, min: 0, max: 2000, required: false, hint: "Distance from the top of the visible page. Leave empty to follow the header automatically. A fixed position needs checking on phones and desktop." }
           - { name: themeColor, label: "Theme text colour", widget: color, allowInput: true, preview: false, default: "#fabc4d", required: false, hint: "The yellow of titles, links, buttons and the countdown on every page (stage colours are set per stage under Line-up). Pick a light colour: dark colours are hard to read on the dark background. Empty: the festival gold #fabc4d." }
@@ -415,7 +431,8 @@ collections:
             widget: object
             collapsed: true
             fields:
-              - { name: headerBanner, label: "Header banner", widget: image, hint: "Shown at full page width from the top of the page, not cropped. The header ends at 15.3% of the image width (for 3840 px wide: 588 px down); make everything below that transparent, or it hangs over the page." }
+              - { name: headerBanner, label: "Header banner (small screens)", widget: image, required: false, hint: "Shown at full page width from the top of the page, not cropped, on screens narrower than 900 px, and on every screen when no wide-screen banner is set. The header ends where the image stops being solid; a transparent part below that (like the roots) hangs over the page." }
+              - { name: headerBannerWide, label: "Header banner (wide screens)", widget: image, required: false, hint: "Optional. Shown instead on screens 900 px and wider. Same rules: the header ends where the image stops being solid. Leave empty to use the small-screen banner everywhere." }
               - { name: footerBg, label: "Footer background", widget: image, hint: "Full page width at the very bottom of the page, behind all content, not cropped. Fade its top to the page background colour." }
               - { name: greenforward, label: "Greenforward logo", widget: image }
               - { name: ticketButton, label: "Ticket button image", widget: image, required: false, hint: "Optional. Shown as the round ticket button in the header (top right); a square image works best. Leave empty for the \"GET YOUR TICKET\" text button." }

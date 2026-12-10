@@ -61,7 +61,7 @@ function themeColor(value: string | undefined): string | undefined {
  */
 export const site = {
   headerShadow: {
-    enabled: headerShadow.enabled !== false,
+    enabled: headerShadow.enabled === true,
     height: pixels(headerShadow.height, 40),
     top: typeof headerShadow.top === 'number' && Number.isFinite(headerShadow.top)
       ? `${pixels(headerShadow.top, 0)}px` : 'calc(var(--header-h) - 1px)',
@@ -114,9 +114,12 @@ export const menuPages: { slug: string; label: string }[] = [
 ];
 
 /** Social links in CMS list order, also used by other content pages. */
-export const socials: Social[] = siteData.socials.map((social: Social) => ({
+export const socials: Social[] = siteData.socials.map((social) => ({
   ...social,
   icon: assetUrl(social.icon),
+  // The CMS saves an emptied order field as null.
+  footerOrder: social.footerOrder ?? undefined,
+  socialsPageOrder: social.socialsPageOrder ?? undefined,
 }));
 
 function socialsFor(

@@ -389,7 +389,10 @@ Layout rules agreed through feedback (2026-10):
 - **Page banners** (every page except home) share one shape (512:67, the Where
   banner) and span 4/5 of the page width, centred; the home hero is full width.
   Each page picks its own hero in its Content pages entry; an empty field or
-  *Show hero image* off means no banner.
+  *Show hero image* off means no banner. *Hero offset small/wide screens*
+  (px, split at 900 px) moves a page's hero down from the header, or up when negative.
+- **Header banner:** a small-screen and an optional wide-screen banner (from
+  900 px); the header height is each banner's solid part, measured at build time.
 - **Header buttons:** the menu and ticket buttons are always the same size:
   `clamp(3.25rem, 8vw, 7rem)`, capped under the header height, so small on
   phones and never as big as the old 144px ticket button on laptops. The menu button's spinning-record animation can be switched off (or replaced by an

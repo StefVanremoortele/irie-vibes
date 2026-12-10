@@ -1,5 +1,6 @@
 ---
 import { site, nav } from '../data/site';
+import { headerBanner, WIDE_MIN } from '../data/header';
 import { COLORS, GROOVES, LABEL_R, VIEWBOX, recordFrame } from '../lib/record-burger';
 
 interface Props {
@@ -25,7 +26,10 @@ function canonicalHref(href: string): string {
   {site.headerShadow.enabled && <div class="hdr__shadow" aria-hidden="true"></div>}
   <div class="hdr__inner">
     <div class="hdr__bannerwrap">
-      <img class="hdr__banner" src={site.assets.headerBanner} alt={site.name} />
+      <picture>
+        {headerBanner.wide && <source media={`(min-width: ${WIDE_MIN}px)`} srcset={headerBanner.wide} />}
+        <img class="hdr__banner" src={headerBanner.small} alt={site.name} />
+      </picture>
     </div>
     <div class="hdr__bar">
       <div class="hdr__menu" data-menu>

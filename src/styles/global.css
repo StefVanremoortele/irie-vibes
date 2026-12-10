@@ -98,6 +98,13 @@ button {
   width: 100%;
   height: auto;
   display: block;
+  /* Per-page offsets from the CMS (Hero offset small/wide screens); 900px = WIDE_MIN in src/data/header.ts. */
+  margin-top: var(--hero-offset-small, 0px);
+}
+@media (min-width: 900px) {
+  .hero {
+    margin-top: var(--hero-offset-wide, 0px);
+  }
 }
 /* Page wrappers must span the page: .main centres its children, so a wrapper
    without a width shrinks to its text and the hero with it (Tickets, Camping,

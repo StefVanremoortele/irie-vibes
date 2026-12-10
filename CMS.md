@@ -24,7 +24,7 @@ files within seconds (triggered by a GitHub webhook). No content lives in the te
 
 | Admin section | File(s) | What it controls |
 | ------------- | ------- | ---------------- |
-| Content pages | one file per page (below) | one entry per page, in the order of the site menu; every page has an optional **Hero image** + **Show hero image** switch (empty or off: no banner) |
+| Content pages | one file per page (below) | one entry per page, in the order of the site menu; every page has an optional **Hero image** + **Show hero image** switch (empty or off: no banner) and **Hero offset small screens / wide screens** (px from the header, below / from 900 px wide; negative moves up; act pages have their own pair under Line-up) |
 | Content pages → Home | `content/home.json` | dates label, countdown (switch + date), intro, aftermovie |
 | Content pages → Line-up | `content/lineup.json` | stages, days, custom HTML; act pages' hero |
 | Content pages → Tickets | `content/pages/tickets.json` | as the other content pages below, plus **Use custom HTML** + **Custom HTML** (shown as-is instead of the content blocks) |
@@ -32,7 +32,7 @@ files within seconds (triggered by a GitHub webhook). No content lives in the te
 | Content pages → All about Irie Vibes | `content/about.json` | category order, then one block per accordion (title, show switch, content): Greenforward, initiatives, previous editions (poster, video, group photo + switches, optional text; new editions are added at the top; the site sorts by year. `scripts/sort-editions.mjs` can sort the list in the content file, run by a GitHub workflow once one is added), shop, band (text + photos & videos: each item is a photo, caption below, or a video, caption above) |
 | Content pages → Regulations | `content/regulations.json` | regulation sections |
 | Line-up — acts | `content/acts/*.json` | one entry per performance (add/edit/remove) |
-| Settings → Site settings | `content/site.json` | site-wide only: name, organisation, address, contact, ticket/volunteer links, **menu button animation**, **theme text colour**, page navigation (burger menu order + **Show in burger menu** per page; a link like `/socials` to a page the site doesn't have yet creates that page, see below), socials, sticky images (header banner, footer, **ticket button image**, **menu button image**) |
+| Settings → Site settings | `content/site.json` | site-wide only: name, organisation, address, contact, ticket/volunteer links, **menu button animation**, **theme text colour**, page navigation (burger menu order + **Show in burger menu** per page; a link like `/socials` to a page the site doesn't have yet creates that page, see below), socials, sticky images (**header banner (small screens)** and optional **header banner (wide screens)**, from 900 px wide; one banner set is used everywhere; footer, **ticket button image**, **menu button image**) |
 | Settings → Sponsors | `content/sponsors.json` | main + regular sponsor logos / text |
 
 Feedback items (their status: New / In progress / Done), the developer notes
@@ -135,9 +135,13 @@ seed — `content/` is now the source of truth and should be edited via the CMS
 - Act names are placeholders; real artists can be added/edited in *Line-up —
   acts* as they're announced.
 
-## Header shadow and year navigation
+## Header banner, header shadow and year navigation
 
-- **Settings → Site settings → Header shadow** controls visibility, height in
+- **Header height** follows the banner: the header ends where the image stops
+  being solid (measured at build time, `src/data/header.ts`), separately for the
+  small-screen and wide-screen banner; a transparent part below hangs over the
+  page.
+- **Settings → Site settings → Header shadow** (off unless switched on) controls visibility, height in
   pixels, and an optional top position measured from the viewport top. Leave
   the top position empty to follow the responsive header automatically. A fixed
   pixel position should be checked on both phones and desktop.

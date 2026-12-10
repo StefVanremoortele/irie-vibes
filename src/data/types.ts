@@ -82,11 +82,18 @@ export type CopyBlock =
     };
 
 /** A simple content page driven by a hero image and a list of copy blocks. */
+/** Hero distance from the header in px per screen size (CMS: Hero offset small/wide screens); 0 = none. */
+export interface HeroOffset {
+  small: number;
+  wide: number;
+}
+
 export interface ContentPage {
   slug: string;
   title: string;
   /** Undefined when the page has no hero (none chosen, or switched off). */
   hero?: string;
+  heroOffset: HeroOffset;
   blocks: CopyBlock[];
   /** Lists the site's social links under the blocks (CMS: Show social links). */
   showSocials?: boolean;

@@ -2,7 +2,7 @@
 import { paragraphsHtml } from '../../lib/richtext';
 import Base from '../../layouts/Base.astro';
 import Hero from '../../components/Hero.astro';
-import { heroImages } from '../../data/pages';
+import { heroImages, heroOffsets } from '../../data/pages';
 import { allActs, stageByKey } from '../../data/lineup';
 import type { Act } from '../../data/types';
 
@@ -22,7 +22,7 @@ const poster = act.image;
 
 <Base title={act.name}>
   <div class="actpage">
-    <Hero src={heroImages.act} alt={`${act.name} — ${stage.name}`} size="md" />
+    <Hero src={heroImages.act} alt={`${act.name} — ${stage.name}`} size="md" offset={heroOffsets.act} />
     <div class="section section--page">
       <h1 class="actpage__title">{act.name}</h1>
       <div class="actpage__meta">

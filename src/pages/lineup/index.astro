@@ -1,13 +1,13 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Hero from '../../components/Hero.astro';
-import { heroImages } from '../../data/pages';
+import { heroImages, heroOffsets } from '../../data/pages';
 import { stages, days, actsForStage, useCustomHtml, customHtml } from '../../data/lineup';
 ---
 
 <Base title="Line up">
   <div class="lineup">
-    <Hero src={heroImages.lineup} alt="Lions Den stage lights" size="md" />
+    <Hero src={heroImages.lineup} alt="Lions Den stage lights" size="md" offset={heroOffsets.lineup} />
     <div class="section section--lineup">
       <h1 class="title">Line up</h1>
 

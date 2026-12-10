@@ -66,8 +66,9 @@
   --shadow-header: 0 10px 30px rgba(0, 0, 0, 0.65);
 
   /* Layout ----------------------------------------------------------------- */
-  /* The header ends where the banner's solid part ends (15.3% of its width);
-     the banner's transparent lower part hangs over the page. */
+  /* The header ends where the banner's solid part ends; the banner's transparent
+     lower part hangs over the page. Base.astro sets it per screen size from the
+     banners (src/data/header.ts); this is the fallback. */
   --header-h: 15.3vw;
   --max-narrow: 820px;
   --max-mid: 880px;
