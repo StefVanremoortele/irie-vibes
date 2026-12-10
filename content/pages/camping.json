@@ -18,18 +18,14 @@
       "type": "cols",
       "rows": [
         {
-          "left": "<strong>Camping per person</strong>",
-          "right": "20€ at the gates only"
-        },
-        {
-          "left": "<strong>Parking vehicle</strong>",
-          "right": "15€ at the gates only"
-        },
-        {
-          "left": "<strong>Camping vehicle</strong>",
-          "right": "15€ at the gates only"
+          "left": "<strong>Vehicle</strong> parking or camping",
+          "right": "10€ at the gates only"
         }
       ]
+    },
+    {
+      "type": "p",
+      "html": "sleep"
     },
     {
       "type": "p",
