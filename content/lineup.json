@@ -1,12 +1,12 @@
 {
   "hero": "/assets/IV WS Hero Line up.webp",
   "showHero": true,
-  "heroOffsetSmall": 50,
+  "heroOffsetSmall": 30,
   "heroOffsetWide": 20,
   "actHero": "",
   "showActHero": true,
-  "actHeroOffsetSmall": 0,
-  "actHeroOffsetWide": 0,
+  "actHeroOffsetSmall": 30,
+  "actHeroOffsetWide": 20,
   "stages": [
     {
       "key": "inner",
