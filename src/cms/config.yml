@@ -411,7 +411,6 @@ collections:
               - { name: query, label: "Map search query", widget: string }
           - { name: email, label: "Contact email", widget: string }
           - { name: ticketUrl, label: "Ticket shop URL", widget: string }
-          - { name: volunteerUrl, label: "Volunteer link", widget: string }
           - { name: menuAnimation, label: "Menu button animation", widget: boolean, default: true, required: false, hint: "The spinning record on the menu button (top left). Visitors whose device asks for fewer animations always see the still button." }
           - { name: menuSoundFile, label: "Menu sound", widget: file, required: false, accept: "audio/mpeg,.mp3", hint: "Optional MP3, played once per visit the first time a visitor opens the menu. A short clip (1-3 s) works best; max 5 MB." }
           - { name: menuSound, label: "Play menu sound", widget: boolean, default: false, required: false, hint: "Switch off to keep the menu silent without removing the sound file." }

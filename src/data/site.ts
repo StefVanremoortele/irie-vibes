@@ -71,7 +71,6 @@ export const site = {
   location: siteData.location,
   email: siteData.email,
   ticketUrl: siteData.ticketUrl,
-  volunteerUrl: siteData.volunteerUrl,
   // Menu button record animation; on unless switched off in the CMS (still respects reduced motion).
   menuAnimation: (siteData as { menuAnimation?: boolean }).menuAnimation !== false,
   // Menu sound: played the first time per visit the menu opens; undefined when switched off or no file.
