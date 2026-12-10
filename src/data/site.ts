@@ -142,6 +142,7 @@ export const home = {
   festivalDate: homeData.festivalDate,
   intro: homeData.intro,
   showCountdown: homeData.showCountdown,
+  countdownCaption: (homeData as { countdownCaption?: string | null }).countdownCaption,
   showAftermovie: homeData.showAftermovie,
   aftermovie: homeData.aftermovie,
 };

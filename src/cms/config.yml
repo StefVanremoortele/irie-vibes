@@ -58,6 +58,7 @@ collections:
           - { name: heroOffsetWide, label: "Hero offset wide screens (px)", widget: number, value_type: int, min: -1000, max: 1000, default: 0, required: false, hint: "The same for screens 900 px and wider." }
           - { name: datesLabel, label: "Dates label", widget: string, required: false }
           - { name: showCountdown, label: "Show countdown", widget: boolean, default: true }
+          - { name: countdownCaption, label: "Countdown caption", widget: string, default: "Till the gates open", required: false, hint: "Shown below the countdown. Leave blank to hide it." }
           - { name: festivalDate, label: "Gates open (countdown target)", widget: datetime, format: "YYYY-MM-DDTHH:mm:ss" }
           - { name: intro, label: "Intro text", widget: text, hint: "Enter = new line, empty line = new paragraph. Allows `<strong>bold</strong>` and `<a href=\"…\">link</a>`." }
           - { name: showAftermovie, label: "Show aftermovie", widget: boolean, default: true }

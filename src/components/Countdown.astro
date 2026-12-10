@@ -1,8 +1,10 @@
 ---
 interface Props {
   date: string; // ISO datetime
+  caption?: string | null;
 }
-const { date } = Astro.props;
+const { date, caption = 'Till the gates open' } = Astro.props;
+const captionText = caption?.trim();
 
 // Build-time initial values; the client script recomputes on load and each second.
 const target = new Date(date).getTime();
@@ -27,7 +29,7 @@ const units: [keyof typeof initial, string][] = [
 ];
 ---
 
-<div class="countdown" data-countdown data-target={date}>
+<div class:list={['countdown', { 'countdown--no-caption': !captionText }]} data-countdown data-target={date}>
   {
     units.map(([key, label]) => (
       <div class="cd">
@@ -39,7 +41,7 @@ const units: [keyof typeof initial, string][] = [
     ))
   }
 </div>
-<p class="countdown__caption">Till the gates open</p>
+{captionText && <p class="countdown__caption">{captionText}</p>}
 <p class="countdown__alternative">Gates open <time datetime={date}>{alternative}</time> (Europe/Brussels).</p>
 
 <style>
@@ -49,6 +51,9 @@ const units: [keyof typeof initial, string][] = [
     gap: clamp(8px, 2vw, 16px);
     justify-content: center;
     margin: 0 0 14px;
+  }
+  .countdown--no-caption {
+    margin-bottom: 0;
   }
   @media (min-width: 640px) {
     .countdown {

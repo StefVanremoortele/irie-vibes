@@ -22,7 +22,7 @@ const aftermovieId = (() => {
     {home.title && <h1 class="home__title">{home.title}</h1>}
     {home.datesLabel && <p class="home__dates">{home.datesLabel}</p>}
 
-    {home.showCountdown && <Countdown date={home.festivalDate} />}
+    {home.showCountdown && <Countdown date={home.festivalDate} caption={home.countdownCaption} />}
 
     <div class="home__intro rich">{paragraphsHtml(home.intro).map((html) => <p set:html={html} />)}</div>
 
