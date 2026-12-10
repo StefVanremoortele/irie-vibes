@@ -3,6 +3,8 @@
   "title": "Volunteer",
   "hero": "/assets/IV WS Hero Volunteer.webp",
   "showHero": true,
+  "heroOffsetSmall": 30,
+  "heroOffsetWide": 20,
   "blocks": [
     {
       "type": "p",
