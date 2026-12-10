@@ -3,8 +3,8 @@
   "title": "Tickets",
   "hero": "/assets/IV WS Hero Tickets.webp",
   "showHero": true,
-  "heroOffsetSmall": 20,
-  "heroOffsetWide": 30,
+  "heroOffsetSmall": 30,
+  "heroOffsetWide": 20,
   "blocks": [
     {
       "type": "p",
