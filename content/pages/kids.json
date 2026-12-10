@@ -3,6 +3,8 @@
   "title": "Kids corner",
   "hero": "/assets/IV WS Hero Kids Corner.webp",
   "showHero": true,
+  "heroOffsetSmall": 30,
+  "heroOffsetWide": 20,
   "blocks": [
     {
       "type": "p",
