@@ -3,6 +3,8 @@
   "title": "Camping & parking",
   "hero": "/assets/IV WS Hero Camping en Parking.webp",
   "showHero": true,
+  "heroOffsetSmall": 20,
+  "heroOffsetWide": 30,
   "blocks": [
     {
       "type": "p",
