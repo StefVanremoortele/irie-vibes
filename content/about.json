@@ -1,6 +1,8 @@
 {
   "hero": "/assets/IV WS Hero All about irie.webp",
   "showHero": true,
+  "heroOffsetSmall": 30,
+  "heroOffsetWide": 20,
   "order": [
     "greenforward",
     "initiatives",
