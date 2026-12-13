@@ -6,14 +6,9 @@ import { paragraphsHtml } from '../lib/richtext';
 import Countdown from './Countdown.astro';
 import { home } from '../data/site';
 import { heroImages, heroOffsets } from '../data/pages';
-
-const aftermovieId = (() => {
-  try {
-    return new URL(home.aftermovie.embedUrl).pathname.split('/').filter(Boolean).pop() ?? '';
-  } catch {
-    return '';
-  }
-})();
+import ClickToLoad from './ClickToLoad.astro';
+import { aftermovieId } from '../data/videos';
+import { youtubePlayerUrl, youtubeThumbUrl } from '../lib/youtube';
 ---
 
 <div class="home">
@@ -27,11 +22,11 @@ const aftermovieId = (() => {
     <div class="home__intro rich">{paragraphsHtml(home.intro).map((html) => <p set:html={html} />)}</div>
 
     {
-      home.showAftermovie && (
+      aftermovieId && (
         <div class="aftermovie">
           <h3 class="aftermovie__title">{home.aftermovie.title}</h3>
           <div class="aftermovie__frame">
-            <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(aftermovieId)}`} title={home.aftermovie.title} loading="lazy" allowfullscreen></iframe>
+            <ClickToLoad src={youtubePlayerUrl(aftermovieId)} title={home.aftermovie.title} thumb={youtubeThumbUrl(aftermovieId)} class="aftermovie__player" />
           </div>
         </div>
       )
@@ -109,11 +104,9 @@ const aftermovieId = (() => {
     background: #000;
     border: 1px solid var(--border-hairline);
   }
-  .aftermovie__frame iframe {
+  .aftermovie__player {
     width: 100%;
     height: 100%;
-    border: 0;
-    display: block;
   }
   .aftermovie__frame p {
     color: var(--muted);

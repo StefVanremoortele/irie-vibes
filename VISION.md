@@ -49,8 +49,11 @@ three days in July) and its free opening night **Kortemark Congé**, run by
   shows CMS changes at once. No heavy scripts for effect alone.
 - **Robust content.** A missing or broken image is left out, never shown broken;
   a sponsor without a logo shows as a text tile.
-- **Privacy-friendly.** No tracking or ad scripts; privacy-friendly embeds
-  (`youtube-nocookie`).
+- **Privacy-friendly.** No tracking or ad scripts, and nothing loads from a
+  third party before the visitor asks for it (EU consent rules): fonts are
+  self-hosted, YouTube videos and the Google map are click-to-load
+  (`ClickToLoad`: self-hosted preview, a one-line notice, `youtube-nocookie`
+  after the click). That's also why the site needs no cookie banner.
 - **Accessible.** Readable contrast, alt texts, keyboard use, respect for
   reduced motion: decorative animation never plays when the visitor's device
   asks for less motion, and editors can switch it off entirely.

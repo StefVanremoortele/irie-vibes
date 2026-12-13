@@ -111,6 +111,25 @@ and only the *push* event.
 - **Stable dates:** unchanged files keep their modification time across deploys,
   so browsers get `304 Not Modified` instead of re-downloading.
 
+### Third parties (EU consent)
+
+A page view sends nothing to Google or YouTube, so the site needs no cookie
+banner:
+
+- **Fonts** (Anton, Work Sans) come from `@fontsource` packages, bundled into
+  `/_astro/`.
+- **YouTube videos and the Google map** use `src/components/ClickToLoad.astro`.
+  It shows a preview, a play or *Show map* button and a one-line notice. The
+  iframe (`youtube-nocookie`, autoplay) only loads on click.
+- **Video previews** are YouTube's thumbnails, fetched once at build time by
+  `src/pages/video-thumbs/[id].jpg.ts` (cached in
+  `node_modules/.cache/irie-video-thumbs`) and served as
+  `/video-thumbs/<id>.jpg`. Without internet and without a cached copy, a dark
+  tile stands in until a later build.
+- Social links in the footer are plain links: nothing loads until clicked.
+- The tester tool's `/feedback` page still loads Google Fonts. It isn't part
+  of the visitor site.
+
 ## Editing content
 
 Content is managed with Sveltia CMS at `/admin/`. Editors signed in with
@@ -154,7 +173,7 @@ tagged in the inbox. The screenshot of the visible
 screen renders in the background while they draw, and is stored with the page
 URL, viewport size, scroll position, selected region and browser. Embedded
 iframes (YouTube, maps) can't be rendered into the screenshot: YouTube videos
-show as their thumbnail, other embeds as a labelled box, and the embeds on
+show as their (self-hosted) thumbnail, other embeds as a labelled box, and the embeds on
 screen are stored with the entry and linked in the inbox. Feedback is
 anonymous: there is no name field, and every post is stored and shown under the
 pseudonym *Jah a the Creator*. Clicking the name (on `/feedback` and in the

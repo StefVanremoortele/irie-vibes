@@ -1,7 +1,7 @@
 import type { AboutBlock, BandMedia, Edition, ShopItem } from './types';
 import data from '../../content/about.json';
 import { assetUrl, existingAssetUrl } from '../lib/assets';
-import { youtubeEmbed } from '../lib/youtube';
+import { youtubeId } from '../lib/youtube';
 import { paragraphsHtml } from '../lib/richtext';
 
 // content/about.json holds one block per category (accordion), each with its own
@@ -36,7 +36,7 @@ function toEdition(edition: EditionSource): Edition {
     // Optional in the CMS: an edition without text shows none. Each entry may hold several paragraphs (HTML).
     paragraphs: (edition.paragraphs ?? []).flatMap(paragraphsHtml),
     poster: existingAssetUrl(edition.poster, `About → Editions → ${edition.year} → Poster`),
-    video: edition.showVideo === false ? undefined : youtubeEmbed(edition.video),
+    video: edition.showVideo === false ? undefined : youtubeId(edition.video),
     photo: edition.showPhoto === false ? undefined : existingAssetUrl(edition.photo, `About → Editions → ${edition.year} → Group photo`),
   };
 }
@@ -91,7 +91,7 @@ export const band = {
       const isVideo = item.type ? item.type === 'video' : !item.photo;
       return {
         image: isVideo ? undefined : item.photo ? assetUrl(item.photo) : undefined,
-        video: isVideo ? youtubeEmbed(item.video) : undefined,
+        video: isVideo ? youtubeId(item.video) : undefined,
         caption: item.caption?.trim() || undefined,
       };
     })

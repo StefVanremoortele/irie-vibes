@@ -6,6 +6,7 @@
 // mode opens, so it is usually ready by the time the user finishes drawing.
 
 import { MANIFEST_TEXT, MANIFEST_TITLE, PSEUDONYM } from './manifest';
+import { youtubeThumbUrl } from '../lib/youtube';
 
 type Region = { x: number; y: number; width: number; height: number };
 type Embed = { kind: 'youtube' | 'map' | 'iframe'; url: string; title?: string; rect: Region };
@@ -92,10 +93,15 @@ function youtubeId(src: string) {
 // Embeds visible in the viewport, sent with the feedback so the inbox shows
 // what was on screen even where the screenshot can't.
 function visibleEmbeds(): Embed[] {
-  return [...document.querySelectorAll('iframe')].flatMap((frame) => {
+  // Click-to-load boxes not started yet (components/ClickToLoad.astro) count too: their data-src is the iframe URL.
+  const waiting = [...document.querySelectorAll<HTMLElement>('[data-ctl]:not(.is-loaded)')].flatMap((box) =>
+    box.dataset.src ? [{ src: box.dataset.src, title: box.dataset.title ?? '', el: box }] : [],
+  );
+  const frames = [...document.querySelectorAll('iframe')].map((frame) => ({ src: frame.getAttribute('src') ? frame.src : '', title: frame.title, el: frame }));
+  return [...frames, ...waiting].flatMap((frame) => {
     const src = frame.src;
-    if (!frame.getAttribute('src') || !/^https?:/.test(src)) return [];
-    const { x, y, width, height } = frame.getBoundingClientRect();
+    if (!/^https?:/.test(src)) return [];
+    const { x, y, width, height } = frame.el.getBoundingClientRect();
     if (!width || !height || x + width <= 0 || y + height <= 0 || x >= innerWidth || y >= innerHeight) return [];
     const id = youtubeId(src);
     const kind = id ? 'youtube' : /google\.[^/]+\/maps/.test(src) ? 'map' : 'iframe';
@@ -134,7 +140,8 @@ function replaceEmbeds(clone: Node, sources: HTMLIFrameElement[]) {
       background: '#000',
     });
     const id = youtubeId(source.src);
-    if (id) box.style.background = `#000 url("https://i.ytimg.com/vi/${id}/hqdefault.jpg") center / cover no-repeat`;
+    // The site's self-hosted copy (pages/video-thumbs), so capturing doesn't contact Google either.
+    if (id) box.style.background = `#000 url("${youtubeThumbUrl(id)}") center / cover no-repeat`;
     const label = document.createElement('span');
     label.textContent = id ? '▶ YouTube video' : `Embedded ${/google\.[^/]+\/maps/.test(source.src) ? 'map' : 'content'}`;
     Object.assign(label.style, {

@@ -1,0 +1,175 @@
+---
+// Click-to-load embed (EU privacy: no request to YouTube/Google before consent).
+// Shows a self-hosted preview with a one-line notice; the third-party iframe is
+// only created when the visitor clicks, and that click is the consent.
+// The About year picker swaps data-src, data-title and the thumbnail at runtime
+// and calls the reset described in the script below.
+interface Props {
+  /** The iframe URL loaded after the click. */
+  src?: string;
+  title: string;
+  kind?: 'video' | 'map';
+  /** Self-hosted preview image (videos). */
+  thumb?: string;
+  class?: string;
+  hidden?: boolean;
+  [attr: `data-${string}`]: string | boolean | undefined;
+}
+
+const { src, title, kind = 'video', thumb, class: className, hidden, ...attrs } = Astro.props;
+const note =
+  kind === 'video'
+    ? 'Playing loads the video from YouTube (Google), which then receives your data.'
+    : 'Showing the map loads Google Maps, which then receives your data.';
+---
+
+<div class:list={['ctl', `ctl--${kind}`, className]} data-ctl data-src={src} data-title={title} hidden={hidden} {...attrs}>
+  <button type="button" class="ctl__start" data-ctl-start>
+    {kind === 'video' && <img class="ctl__thumb" data-ctl-thumb src={thumb} alt="" loading="lazy" hidden={!thumb} />}
+    <span class="ctl__icon" aria-hidden="true">
+      {
+        kind === 'video' ? (
+          <svg viewBox="0 0 68 48" width="68" height="48"><rect width="68" height="48" rx="12" /><path d="M27 14v20l18-10z" /></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="40" height="40"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" /></svg>
+        )
+      }
+    </span>
+    <span class="ctl__label">
+      <span class:list={[kind === 'video' && 'ctl__sr']}>{kind === 'video' ? 'Play video' : 'Show map'}</span><span class="ctl__sr" data-ctl-label>: {title}</span>
+    </span>
+    <span class="ctl__note">{note}</span>
+  </button>
+</div>
+
+<script>
+  // One listener for every click-to-load box on the page (also those the About
+  // year picker changes later). Reset a box by removing its iframe and the
+  // is-loaded class and unhiding its [data-ctl-start] button.
+  document.addEventListener('click', (event) => {
+    const start = (event.target as Element | null)?.closest?.<HTMLButtonElement>('[data-ctl-start]');
+    const box = start?.closest<HTMLElement>('[data-ctl]');
+    const src = box?.dataset.src;
+    if (!start || !box || !src) return;
+    const frame = document.createElement('iframe');
+    frame.src = src;
+    frame.title = box.dataset.title ?? '';
+    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    start.hidden = true;
+    box.append(frame);
+    box.classList.add('is-loaded');
+    frame.focus();
+  });
+</script>
+
+<style>
+  .ctl {
+    position: relative;
+    overflow: hidden;
+    background: #000;
+  }
+  .ctl--video {
+    aspect-ratio: 16 / 9;
+  }
+  .ctl[hidden],
+  .ctl__start[hidden],
+  .ctl__thumb[hidden] {
+    display: none;
+  }
+  .ctl :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+  }
+  .ctl__start {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 0 0 44px;
+    border: 0;
+    margin: 0;
+    background: transparent;
+    color: var(--on-surface);
+    font: inherit;
+    cursor: pointer;
+  }
+  .ctl--map .ctl__start {
+    background: var(--card-panel);
+  }
+  .ctl__start:focus-visible {
+    outline: 3px solid var(--secondary);
+    outline-offset: -3px;
+  }
+  .ctl__thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.85;
+    transition: opacity 0.2s;
+  }
+  .ctl__icon {
+    position: relative;
+    display: block;
+    line-height: 0;
+    transition: transform 0.2s;
+  }
+  .ctl__icon svg {
+    fill: var(--secondary);
+  }
+  .ctl--video .ctl__icon path {
+    fill: #101510;
+  }
+  .ctl__start:hover .ctl__icon,
+  .ctl__start:focus-visible .ctl__icon {
+    transform: scale(1.08);
+  }
+  .ctl__start:hover .ctl__thumb {
+    opacity: 1;
+  }
+  .ctl__label {
+    position: relative;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0.02em;
+  }
+  .ctl__note {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 18px 14px 10px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.85) 45%);
+    color: var(--on-surface);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+  }
+  .ctl--map .ctl__note {
+    background: none;
+    color: var(--muted);
+    text-align: center;
+  }
+  .ctl__sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ctl__icon,
+    .ctl__thumb {
+      transition: none;
+    }
+  }
+</style>

@@ -134,7 +134,7 @@ export interface Edition {
   /** Paragraphs as HTML (see lib/richtext). */
   paragraphs: string[];
   poster?: string;
-  /** YouTube embed URL (aftermovie); omitted when empty or switched off. */
+  /** YouTube video ID (aftermovie); omitted when empty or switched off. */
   video?: string;
   /** Group photo of the crew; omitted when empty or switched off. */
   photo?: string;
@@ -143,7 +143,7 @@ export interface Edition {
 /** A photo or YouTube video shown next to the band text. */
 export interface BandMedia {
   image?: string;
-  /** YouTube embed URL. */
+  /** YouTube video ID. */
   video?: string;
   /** Shown below a photo, above a video. */
   caption?: string;

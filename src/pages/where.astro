@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Hero from '../components/Hero.astro';
 import CopyBlocks from '../components/CopyBlocks.astro';
+import ClickToLoad from '../components/ClickToLoad.astro';
 import { site } from '../data/site';
 import { contentPages, pageImages } from '../data/pages';
 
@@ -19,7 +20,7 @@ const page = contentPages.where;
 
       <div class="where__grid">
         <div class="where__tile where__embed">
-          <iframe src={`https://www.google.com/maps?q=${encodeURIComponent(site.location.query)}&output=embed`} title="Festival location map" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          <ClickToLoad kind="map" class="where__map" src={`https://www.google.com/maps?q=${encodeURIComponent(site.location.query)}&output=embed`} title="Festival location map" />
           <a class="embed__directions" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.location.query)}`}>Open directions in Google Maps</a>
         </div>
         {pageImages.circulatieplan && (
@@ -51,7 +52,6 @@ const page = contentPages.where;
     aspect-ratio: 1 / 1;
     background: var(--card-panel);
   }
-  .where__tile iframe,
   .where__tile img {
     width: 100%;
     height: 100%;
@@ -68,9 +68,11 @@ const page = contentPages.where;
     padding: 20px;
     text-align: center;
   }
-  .where__embed iframe {
+  .where__map {
     flex: 1 1 auto;
     min-height: 0;
+    width: 100%;
+    border-radius: var(--radius-lg);
   }
   .embed__directions {
     font-size: 13px;

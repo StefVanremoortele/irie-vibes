@@ -1,4 +1,10 @@
 ---
+// Fonts are self-hosted (no Google Fonts request: EU privacy); browsers fetch only the character subsets a page uses.
+import '@fontsource/anton/400.css';
+import '@fontsource/work-sans/400.css';
+import '@fontsource/work-sans/500.css';
+import '@fontsource/work-sans/600.css';
+import '@fontsource/work-sans/700.css';
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
@@ -39,13 +45,6 @@ const path = Astro.url.pathname;
     <meta property="og:image" content={site.assets.headerBanner} />
     <meta name="theme-color" content={site.backgroundColor ?? '#101510'} />
     <link rel="icon" href={assetUrl('/assets/site/greenforward-logo.png')} />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Anton&family=Work+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-      crossorigin="anonymous"
-    />
     {site.themeColor && (
       <style
         is:inline

@@ -68,7 +68,7 @@ collections:
             collapsed: true
             fields:
               - { name: title, label: "Title", widget: string }
-              - { name: embedUrl, label: "YouTube embed URL", widget: string }
+              - { name: embedUrl, label: "YouTube video URL", widget: string, hint: "Any YouTube link (watch, share or embed). Plays only after the visitor clicks." }
       - name: lineup
         label: "Line-up"
         file: "content/lineup.json"
