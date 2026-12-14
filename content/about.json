@@ -402,12 +402,6 @@
       }
     ]
   },
-  "hostedArtists": {
-    "title": "Hosted Artists",
-    "visible": true,
-    "layout": "text",
-    "text": ""
-  },
   "band": {
     "title": "The Irie Vibes band",
     "visible": true,
@@ -424,5 +418,11 @@
         "caption": "The Irie Vibes Band"
       }
     ]
+  },
+  "hostedArtists": {
+    "title": "Hosted Artists",
+    "visible": false,
+    "layout": "text",
+    "text": ""
   }
 }
