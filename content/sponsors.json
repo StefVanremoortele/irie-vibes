@@ -1,80 +1,80 @@
 {
   "main": [
     {
-      "image": "/assets/sponsors/main-bavik-super-pils.png",
+      "image": "/assets/IV WS HoofdSponsor Bavik.webp",
       "alt": "Bavik Super Pils",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-radio-i-r-o.jpg",
-      "alt": "Radio I.R.O.",
-      "label": "",
-      "sub": ""
-    },
-    {
-      "image": "/assets/sponsors/main-vanham-tenten-podia.jpg",
+      "image": "/assets/IV WS HoofdSponsor Van Ham.webp",
       "alt": "Vanham Tenten & Podia",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-ten-boogaerde.jpg",
+      "image": "/assets/IV WS HoofdSponsor Ten Bogaerde.webp",
       "alt": "Ten Boogaerde",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-drank-center-rojo.jpg",
+      "image": "/assets/IV WS HoofdSponsor Rojo.webp",
       "alt": "Drank Center Rojo",
       "label": "",
       "sub": ""
     },
     {
-      "image": "",
-      "alt": "",
-      "label": "4AD",
+      "image": "/assets/IV WS HoofdSponsor 4ad.webp",
+      "alt": "4AD",
+      "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-hotel-pax.png",
+      "image": "/assets/IV WS HoofdSponsor Pax Hotel.webp",
       "alt": "Hotel Pax",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-desotec.png",
+      "image": "/assets/IV WS HoofdSponsor Desotec.webp",
       "alt": "Desotec",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-alkover.png",
+      "image": "/assets/IV WS HoofdSponsor Alkover.webp",
       "alt": "Alkover",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-twins-vervoer.jpg",
+      "image": "/assets/IV WS HoofdSponsor Twins.webp",
       "alt": "Twins Vervoer",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-ijzerweelde.jpg",
+      "image": "/assets/IV WS HoofdSponsor Ijzerweelde.webp",
       "alt": "IJzerweelde",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-coach-partners.jpg",
+      "image": "/assets/IV WS HoofdSponsor Coach Partners.webp",
       "alt": "Coach Partners",
       "label": "",
       "sub": ""
     },
     {
-      "image": "/assets/sponsors/main-verthus.png",
+      "image": "/assets/IV WS HoofdSponsor Verthus.webp",
       "alt": "Verthus",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS HoofdSponsor World Wide Wine.webp",
+      "alt": "world wide wine",
       "label": "",
       "sub": ""
     }
