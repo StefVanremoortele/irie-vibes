@@ -200,16 +200,6 @@ function canonicalHref(href: string): string {
     overflow: visible;
     pointer-events: none;
   }
-  /* CMS image instead of the record: the image fills the round button. */
-  .burger--image {
-    overflow: hidden;
-  }
-  .burger__img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
   .burger:focus-visible {
     outline: 2px solid var(--secondary);
     outline-offset: 3px;
@@ -285,18 +275,22 @@ function canonicalHref(href: string): string {
     gap: 1px;
     text-align: center;
   }
-  .ticket-btn:hover {
+  .ticket-btn:not(.ticket-btn--image):hover {
     background: #000;
   }
-  /* CMS image instead of the text: the image fills the round button. */
+  .burger--image,
   .ticket-btn--image {
-    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     padding: 0;
   }
+  .burger__img,
   .ticket-btn__img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
   }
   .ticket-btn__top {
