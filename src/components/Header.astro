@@ -387,6 +387,7 @@ function canonicalHref(href: string): string {
     const soundUrl = toggle.dataset.menuSound;
     let sound: HTMLAudioElement | undefined;
     const SOUND_KEY = 'iv-menu-sound-played';
+    let playbackRequested = false;
     const soundPlayed = () => { try { return sessionStorage.getItem(SOUND_KEY) === '1'; } catch { return false; } };
     const loadSound = () => {
       if (!soundUrl || sound || soundPlayed()) return;
@@ -400,11 +401,18 @@ function canonicalHref(href: string): string {
       e.stopPropagation();
       const opening = drawer.hidden;
       setOpen(opening);
-      if (opening && soundUrl && !soundPlayed()) {
-        loadSound();
-        sound?.play().catch(() => {});
-        try { sessionStorage.setItem(SOUND_KEY, '1'); } catch { /* private mode: may play again */ }
-      }
+      if (!opening || playbackRequested || soundPlayed()) return;
+      loadSound();
+      if (!sound) return;
+
+      // Guard the pending play request too, so rapid menu toggles can't retrigger it.
+      playbackRequested = true;
+      void sound.play().then(
+        () => {
+          try { sessionStorage.setItem(SOUND_KEY, '1'); } catch { /* The in-memory guard still applies. */ }
+        },
+        () => { playbackRequested = false; },
+      );
     });
     overlay.addEventListener('click', () => setOpen(false, true));
     document.addEventListener('click', (e) => {
