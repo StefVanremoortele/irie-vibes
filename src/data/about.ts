@@ -66,8 +66,21 @@ export const shop = {
   })),
 };
 
-export type AboutSectionKey = 'greenforward' | 'initiatives' | 'editions' | 'shop' | 'band';
-const SECTION_KEYS: AboutSectionKey[] = ['greenforward', 'initiatives', 'editions', 'shop', 'band'];
+type HostedArtistsSource = { title?: string; visible?: boolean; layout?: string; text?: string };
+const hostedArtistsSource = (data as { hostedArtists?: HostedArtistsSource }).hostedArtists;
+
+export const hostedArtists = {
+  layout: hostedArtistsSource?.layout === 'columns' ? 'columns' : 'text',
+  paragraphs: paragraphsHtml(hostedArtistsSource?.text),
+};
+
+const sectionData = {
+  ...data,
+  hostedArtists: { title: hostedArtistsSource?.title?.trim() || 'Hosted Artists', visible: hostedArtistsSource?.visible },
+};
+
+export type AboutSectionKey = 'greenforward' | 'initiatives' | 'editions' | 'shop' | 'band' | 'hostedArtists';
+const SECTION_KEYS: AboutSectionKey[] = ['greenforward', 'initiatives', 'editions', 'shop', 'band', 'hostedArtists'];
 
 // Categories in the order the CMS lists them; unknown or repeated keys are ignored and
 // any category missing from the list goes last, so none can disappear by accident.
@@ -77,7 +90,7 @@ const sectionOrder = [...new Set([...((data.order ?? []) as string[]), ...SECTIO
 
 /** Title, visibility and position (0-based) of each accordion. */
 export const aboutSections = Object.fromEntries(
-  sectionOrder.map((key, order) => [key, { title: data[key].title, visible: data[key].visible !== false, order }]),
+  sectionOrder.map((key, order) => [key, { title: sectionData[key].title, visible: sectionData[key].visible !== false, order }]),
 ) as Record<AboutSectionKey, { title: string; visible: boolean; order: number }>;
 
 /** Accordion — The Irie Vibes band. */

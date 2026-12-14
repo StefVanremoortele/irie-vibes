@@ -11,6 +11,7 @@ import {
   aboutSections,
   shop,
   band,
+  hostedArtists,
 } from '../data/about';
 import { inlineHtml, paragraphsHtml } from '../lib/richtext';
 import ClickToLoad from '../components/ClickToLoad.astro';
@@ -157,6 +158,18 @@ const yearData = editionOptions.map((edition) => {
             </div>
           </div>
         </details>
+
+        <details name="about" class="acc" style={`order:${aboutSections.hostedArtists.order}`} hidden={!aboutSections.hostedArtists.visible}>
+          <summary class="acc__head">
+            <span class="acc__title">{aboutSections.hostedArtists.title}</span>
+            <span class="acc__chev" aria-hidden="true">▾</span>
+          </summary>
+          <div class="acc__panel rich">
+            <div class:list={[hostedArtists.layout === 'columns' && 'hosted-artists--columns']}>
+              {hostedArtists.paragraphs.map((html) => <p class="acc__p" set:html={html} />)}
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -250,6 +263,13 @@ const yearData = editionOptions.map((edition) => {
   }
   .acc__intro {
     margin-bottom: 20px;
+  }
+
+  @media (min-width: 640px) {
+    .hosted-artists--columns {
+      column-count: 2;
+      column-gap: 24px;
+    }
   }
 
   /* Year navigator ---------------------------------------------------------- */

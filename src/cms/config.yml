@@ -217,7 +217,7 @@ collections:
             allow_remove: false
             allow_duplicate: false
             hint: "Top to bottom as on the page. Reorder with the drag handle or the arrow buttons of each row. To hide a category, switch off \"Show on the site\" in its own block."
-            field: { name: key, label: "Category", widget: select, options: [{ label: "VZW Greenforward", value: "greenforward" }, { label: "Initiatives & partnerships", value: "initiatives" }, { label: "Previous editions", value: "editions" }, { label: "Irie shop", value: "shop" }, { label: "The Irie Vibes band", value: "band" }] }
+            field: { name: key, label: "Category", widget: select, options: [{ label: "VZW Greenforward", value: "greenforward" }, { label: "Initiatives & partnerships", value: "initiatives" }, { label: "Previous editions", value: "editions" }, { label: "Irie shop", value: "shop" }, { label: "The Irie Vibes band", value: "band" }, { label: "Hosted Artists", value: "hostedArtists" }] }
           - name: greenforward
             label: "VZW Greenforward"
             widget: object
@@ -329,6 +329,15 @@ collections:
                     fields:
                       - { name: video, label: "YouTube video URL", widget: string }
                       - { name: caption, label: "Description", widget: string, required: false, hint: "Shown above the video." }
+          - name: hostedArtists
+            label: "Hosted Artists"
+            widget: object
+            collapsed: true
+            fields:
+              - { name: title, label: "Title", widget: string, default: "Hosted Artists", hint: "Accordion title on the site." }
+              - { name: visible, label: "Show on the site", widget: boolean, default: true, required: false }
+              - { name: layout, label: "Layout", widget: select, options: [{ label: "Text", value: "text" }, { label: "Two-column text", value: "columns" }], default: "text", required: false, hint: "Two-column text flows across two columns on wide screens. On small screens it stays in one column." }
+              - { name: text, label: "Text", widget: text, required: false, hint: "Enter = new line, empty line = new paragraph. Allows `<strong>bold</strong>` and `<a href=\"…\">link</a>`." }
       - name: regulations
         label: "Regulations"
         file: "content/regulations.json"

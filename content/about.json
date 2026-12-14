@@ -8,7 +8,8 @@
     "initiatives",
     "editions",
     "shop",
-    "band"
+    "band",
+    "hostedArtists"
   ],
   "greenforward": {
     "title": "VZW Greenforward",
@@ -400,6 +401,12 @@
         "image": ""
       }
     ]
+  },
+  "hostedArtists": {
+    "title": "Hosted Artists",
+    "visible": true,
+    "layout": "text",
+    "text": ""
   },
   "band": {
     "title": "The Irie Vibes band",
