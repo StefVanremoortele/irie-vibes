@@ -8,32 +8,15 @@
   "blocks": [
     {
       "type": "p",
-      "html": "Parking and camping open on Thursday at 12h and close on Sunday at 11h."
+      "html": "Parking and camping open on Thursday at 12h and close on Sunday at 11h.\nCamping is included in all tickets. A ticket is required to enter the camping area."
     },
     {
       "type": "p",
-      "html": "Camping is included in all tickets."
-    },
-    {
-      "type": "cols",
-      "rows": [
-        {
-          "left": "<strong>Vehicle</strong> parking or camping",
-          "right": "10€ at the gates only"
-        }
-      ]
+      "html": "A 10€ fee will be charged for parking your vehicle on the parking or camping.\nPlease park on the camping when sleeping in your vehicle. \nSleeping in vehicles on the parking is not allowed."
     },
     {
       "type": "p",
-      "html": "Please park on the camping when sleeping in your vehicle. Sleeping in vehicles on the parking is not allowed."
-    },
-    {
-      "type": "p",
-      "html": "Pets are not allowed on the festival, camping and parking."
-    },
-    {
-      "type": "p",
-      "html": "For specific rules and regulations, please check our <a href=\"/regulations\">Festival and Camping Regulations</a>."
+      "html": "Pets are not allowed on the festival, camping and parking.\nFor specific rules and regulations, please check our <a href=\"/regulations\">Festival and Camping Regulations</a>."
     }
   ],
   "showSocials": false
