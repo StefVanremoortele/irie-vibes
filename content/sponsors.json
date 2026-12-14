@@ -241,6 +241,42 @@
       "alt": "Brukout",
       "label": "",
       "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor Vernafix.webp",
+      "alt": "Vernafix",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor EBS.webp",
+      "alt": "EBS",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor Framefields.webp",
+      "alt": "Framefields",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor Radio IRO.webp",
+      "alt": "Slagerij Jan",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor Reggae Geel.webp",
+      "alt": "Reggae Geel",
+      "label": "",
+      "sub": ""
+    },
+    {
+      "image": "/assets/IV WS Sponsor Radio IRO-1.webp",
+      "alt": "Radio IRO",
+      "label": "",
+      "sub": ""
     }
   ]
 }
