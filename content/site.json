@@ -81,11 +81,6 @@
       "label": "Socials",
       "href": "/socials",
       "showInMenu": false
-    },
-    {
-      "label": "Test website",
-      "href": "/testwebsite",
-      "showInMenu": false
     }
   ],
   "socials": [
