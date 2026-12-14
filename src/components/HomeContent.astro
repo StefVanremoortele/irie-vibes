@@ -6,13 +6,16 @@ import { paragraphsHtml } from '../lib/richtext';
 import Countdown from './Countdown.astro';
 import { home } from '../data/site';
 import { heroImages, heroOffsets } from '../data/pages';
+import { headerBannerFor } from '../data/header';
 import ClickToLoad from './ClickToLoad.astro';
 import { aftermovieId } from '../data/videos';
 import { youtubePlayerUrl, youtubeThumbUrl } from '../lib/youtube';
 ---
 
 <div class="home">
-  <Hero src={heroImages.home} alt="Festival grounds at night" size="lg" offset={heroOffsets.home} />
+  {!headerBannerFor(Astro.url.pathname).usesHomeHero && (
+    <Hero src={heroImages.home} alt="Festival grounds at night" size="lg" offset={heroOffsets.home} />
+  )}
   <div class="home__body">
     {home.title && <h1 class="home__title">{home.title}</h1>}
     {home.datesLabel && <p class="home__dates">{home.datesLabel}</p>}

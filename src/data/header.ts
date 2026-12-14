@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import siteData from '../../content/site.json';
+import homeData from '../../content/home.json';
 import { existingAssetUrl } from '../lib/assets';
 
 /**
@@ -68,4 +69,19 @@ export const headerBanner = {
   /** Header height in vw: the solid part of each banner. */
   smallEnd: smallUrl ? smallEnd : wideEnd,
   wideEnd: wideUrl ? wideEnd : smallEnd,
+  usesHomeHero: false,
 };
+
+// The Home hero can fill an empty header on the homepage only. Keep the
+// Site settings banners first so a page image never overrides a valid banner.
+const homeUrl = !smallUrl && !wideUrl && homeData.showHero !== false
+  ? existingAssetUrl(homeData.hero, 'Home → Hero image')
+  : undefined;
+const homeEnd = (homeUrl && (await solidEnd(homeData.hero))) || FALLBACK_END;
+const homeBanner = homeUrl
+  ? { small: homeUrl, wide: undefined, smallEnd: homeEnd, wideEnd: homeEnd, usesHomeHero: true }
+  : undefined;
+
+export function headerBannerFor(path: string) {
+  return (path === '/' || path === '') && homeBanner ? homeBanner : headerBanner;
+}

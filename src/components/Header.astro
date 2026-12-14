@@ -1,12 +1,13 @@
 ---
 import { site, nav } from '../data/site';
-import { headerBanner, WIDE_MIN } from '../data/header';
+import { headerBannerFor, WIDE_MIN } from '../data/header';
 import { COLORS, GROOVES, LABEL_R, VIEWBOX, recordFrame } from '../lib/record-burger';
 
 interface Props {
   path: string;
 }
 const { path } = Astro.props;
+const headerBanner = headerBannerFor(path);
 
 function isActive(href: string): boolean {
   if (href === '/') return path === '/' || path === '';
@@ -25,12 +26,14 @@ function canonicalHref(href: string): string {
 <header class="hdr site-header" style={`--header-shadow-height:${site.headerShadow.height}px;--header-shadow-top:${site.headerShadow.top}`}>
   {site.headerShadow.enabled && <div class="hdr__shadow" aria-hidden="true"></div>}
   <div class="hdr__inner">
-    <div class="hdr__bannerwrap">
-      <picture>
-        {headerBanner.wide && <source media={`(min-width: ${WIDE_MIN}px)`} srcset={headerBanner.wide} />}
-        <img class="hdr__banner" src={headerBanner.small} alt={site.name} />
-      </picture>
-    </div>
+    {headerBanner.small && (
+      <div class="hdr__bannerwrap">
+        <picture>
+          {headerBanner.wide && <source media={`(min-width: ${WIDE_MIN}px)`} srcset={headerBanner.wide} />}
+          <img class="hdr__banner" src={headerBanner.small} alt={site.name} />
+        </picture>
+      </div>
+    )}
     <div class="hdr__bar">
       <div class="hdr__menu" data-menu>
         <button type="button" class:list={['burger', { 'burger--image': site.assets.menuButton }]} aria-label="Open navigation" aria-expanded="false" aria-controls="menu" data-menu-toggle data-menu-sound={site.menuSound}>
