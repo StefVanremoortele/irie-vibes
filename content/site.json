@@ -14,9 +14,9 @@
   "themeColor": "#fabb45",
   "backgroundColor": "#150E0E",
   "assets": {
-    "headerBanner": "/assets/IV WS Header Smallscreens.webp",
-    "headerBannerWide": "/assets/IV WS Header Widescreens.webp",
-    "footerBg": "/assets/IV WS Greenforward Logo Klein.webp",
+    "headerBanner": "",
+    "headerBannerWide": "",
+    "footerBg": "/assets/IV WS Footer 150E0E.webp",
     "greenforward": "/assets/IV WS Greenforward Logo Klein.webp",
     "ticketButton": "/assets/IV WS GYT-01.webp",
     "menuButton": "/assets/IV WS Burger-01.webp"
