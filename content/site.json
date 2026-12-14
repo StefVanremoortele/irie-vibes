@@ -18,8 +18,8 @@
     "headerBannerWide": "/assets/IV WS Header Widescreens.webp",
     "footerBg": "/assets/IV WS Footer 150E0E.webp",
     "greenforward": "/assets/IV WS Greenforward Logo Klein.webp",
-    "ticketButton": "/assets/IV WS GYT-01.webp",
-    "menuButton": "/assets/IV WS Burger-01.webp"
+    "ticketButton": "/assets/IV WS Button GYT.webp",
+    "menuButton": "/assets/IV WS Button Burger.webp"
   },
   "nav": [
     {
