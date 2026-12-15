@@ -17,6 +17,21 @@ function buildBranch(): string {
   }
 }
 
+// The GitHub repository CMS saves go to: the one this checkout was cloned from
+// (remote origin), so a copy of the site in another repository edits that
+// repository and not this one. CMS_REPO (owner/name) overrides it; without a
+// GitHub origin it stays as written in config.yml.
+function buildRepo(): string | null {
+  if (process.env.CMS_REPO) return process.env.CMS_REPO;
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const match = url.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@[^:]+:|ssh:\/\/git@[^/]+\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 // Content pages entries for pages made from menu links (e.g. /socials → content/pages/socials.json),
 // in menu order, added at the @menu-pages marker. The file may not exist yet: the CMS creates it on save.
 function menuPageEntries(): string {
@@ -33,7 +48,8 @@ function menuPageEntries(): string {
 }
 
 export const GET: APIRoute = () => {
-  const config = source
+  const repo = buildRepo();
+  const config = (repo ? source.replace(/^(\s+repo:)\s*\S+.*$/m, `$1 ${repo}`) : source)
     .replace(/^(\s+branch:)\s*main\b.*$/m, `$1 ${buildBranch()}`)
     .replace(/^\s*# @menu-pages\b.*$/m, menuPageEntries());
   return new Response(config, { headers: { 'Content-Type': 'text/yaml; charset=utf-8' } });

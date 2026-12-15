@@ -6,7 +6,9 @@ non-technical editors. It's already wired up:
 
 - Admin UI: `public/admin/` (vendored Sveltia bundle, pinned to v0.253.2).
 - Configuration: `src/cms/config.yml`, served as `/admin/config.yml` by `src/pages/admin/config.yml.ts` with
-  `backend.branch` set to the branch the site is built from (`CMS_BRANCH` overrides it).
+  `backend.branch` set to the branch the site is built from (`CMS_BRANCH` overrides it) and `backend.repo` set to
+  the GitHub repository the checkout was cloned from (`origin`; `CMS_REPO=owner/name` overrides it), so a copy of
+  the site in another repository saves there.
 - **Which branch saves go to:** the production admin (https://irie-vibes.prod.vanremoortele.be/admin/) commits to
   `main` and is live within seconds; the concept admin (https://irie-vibes.concept.vanremoortele.be/admin/) commits to
   `dev`, so edits there are a test: they reach production only when `dev` is merged into `main`.
