@@ -9,7 +9,7 @@
   "ticketUrl": "https://irie-vibes.eventsquare.store/nl/6tkhqowc5ovk/ldpytyyieckh",
   "menuAnimation": true,
   "menuSoundFile": "/assets/IV WS Intro.mp3",
-  "menuSound": true,
+  "menuSound": false,
   "headerShadow": null,
   "themeColor": "#fabb45",
   "backgroundColor": "#150E0E",
