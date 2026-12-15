@@ -1,14 +1,28 @@
 import type { AstroIntegration } from 'astro';
+import { rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { feedbackEnabled } from '../../scripts/feedback-enabled.mjs';
 import { handleFeedbackRequest } from '../../scripts/feedback-server.mjs';
 
 // Feedback tool: the Shift+F / "Feedback" capture script on every page, the
 // /feedback inbox (feedback, changelog and developer notes tabs; /changelog
 // redirects there). The API is served by the dev server
 // here and by scripts/production.mjs in production (both via
-// scripts/feedback-server.mjs). FEEDBACK_TOOL=off leaves it out entirely: the
-// agent platform's worker sets it for build previews, which have no feedback API.
+// scripts/feedback-server.mjs). Development only: a build of `main`
+// (production) leaves it out entirely, also the feedback CMS in
+// public/admin/feedback/; see scripts/feedback-enabled.mjs (FEEDBACK_TOOL=off
+// does the same, the agent platform's worker sets it for build previews).
 export default function feedbackIntegration(): AstroIntegration {
-  if (process.env.FEEDBACK_TOOL === 'off') return { name: 'irie-vibes-feedback', hooks: {} };
+  if (!feedbackEnabled()) {
+    return {
+      name: 'irie-vibes-feedback',
+      hooks: {
+        'astro:build:done': ({ dir }) => {
+          rmSync(new URL('admin/feedback/', dir), { recursive: true, force: true });
+        },
+      },
+    };
+  }
   return {
     name: 'irie-vibes-feedback',
     hooks: {

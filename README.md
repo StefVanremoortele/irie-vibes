@@ -51,7 +51,8 @@ nobody edits, a sibling `production/` folder next to the development checkout:
 1. Builds the site and serves `dist/` with `astro preview` on an internal port.
    A small front server on the public port proxies to it.
 2. The front server also serves the feedback API (`/__feedback/`, see
-   [Feedback tool](#feedback-tool)).
+   [Feedback tool](#feedback-tool)), but only in a checkout of a branch other
+   than `main`: production has no feedback tool.
 3. **Deploy webhook:** the front server answers `POST /__deploy`. A GitHub
    webhook on the repo (push events, JSON, signed with a shared secret) calls
    it on every push. Requests with an invalid `X-Hub-Signature-256` are
@@ -68,18 +69,18 @@ nobody edits, a sibling `production/` folder next to the development checkout:
 Environment: `PORT` (default `4321`), `HOST` (`0.0.0.0`), `PREVIEW_PORT`
 (internal, `4331`), `PRODUCTION_SYNC_INTERVAL` (seconds, `300`),
 `PRODUCTION_PREVIEW` (`0` skips `astro preview` when a web server such as nginx serves
-`dist/` itself and forwards only `/__deploy` and `/__feedback/` here),
+`dist/` itself and forwards only `/__deploy` (and on development `/__feedback/`) here),
 `DEPLOY_WEBHOOK_SECRET` (the GitHub webhook secret; without it the webhook is
 disabled and only the periodic check runs), and `FEEDBACK_DIR` /
 `FEEDBACK_GIT_SYNC` (see [Feedback tool](#feedback-tool)). Files whose content
 didn't change keep the live release's modification time, so nginx's
-ETag/Last-Modified stay stable across deploys. Changes to `scripts/production.mjs` and
-`scripts/feedback-server.mjs` need a restart of the service.
+ETag/Last-Modified stay stable across deploys. Changes to `scripts/production.mjs`,
+`scripts/feedback-server.mjs` and `scripts/feedback-enabled.mjs` need a restart of the service.
 
 On the host each environment runs as a systemd service (`irie-vibes-production`
 from `~/production`, `irie-vibes-development` from `~/development`; unit files in
 `/etc/systemd/system/`, not in this repo). nginx serves each site's `dist/` by
-host name and forwards `/__deploy` and `/__feedback/` to its Node server
+host name and forwards `/__deploy` (and on development `/__feedback/`) to its Node server
 (`PRODUCTION_PREVIEW=0`). The webhook secret lives outside the repo in
 `~/.config/irie-vibes/production.env` (loaded via `EnvironmentFile=`):
 
@@ -161,8 +162,13 @@ any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages).
 > controls playback speed; `src/feedback/svr-transition.ts` returns a disposer
 > to cancel animations when navigating away.
 
-Testers can send feedback from any page (except `/admin`), on both the dev
-server and production: click the **Feedback** button (bottom left) or press
+The feedback tool lives only on development (concept and local dev servers):
+a build or server in a checkout of `main` (production) leaves out the capture
+script, `/feedback`, `/changelog`, `/admin/feedback/` and the `/__feedback/`
+API (`scripts/feedback-enabled.mjs`; `FEEDBACK_TOOL=on` or `=off` overrides
+the branch rule).
+
+Testers can send feedback from any page (except `/admin`) on development: click the **Feedback** button (bottom left) or press
 **Shift+F**, drag over the area in question (or click for the whole screen,
 or skip the screenshot), and type a comment. An *Applies to* toggle (*This
 page* / *Every page* / *Admin interface*, default *This page*) says whether the

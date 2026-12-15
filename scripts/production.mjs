@@ -1,7 +1,8 @@
 // Self-updating production server for a dedicated checkout of this repo.
 //
 // A small front server on PORT answers GitHub push webhooks at
-// `POST /__deploy`, serves the feedback API under `/__feedback/`, and proxies
+// `POST /__deploy`, serves the feedback API under `/__feedback/` (development
+// only, see feedback-enabled.mjs: not in a checkout of main), and proxies
 // every other request to `astro preview`, which
 // serves the static build on an internal port. A push (e.g. a Sveltia CMS
 // save) triggers an immediate fast-forward + rebuild into a staging folder;
@@ -23,6 +24,7 @@ import { createServer, request } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { feedbackEnabled } from './feedback-enabled.mjs';
 import { handleFeedbackRequest, startFeedbackSync } from './feedback-server.mjs';
 
 const run = promisify(execFile);
@@ -36,6 +38,7 @@ const interval = Math.max(5, Number(process.env.PRODUCTION_SYNC_INTERVAL) || 300
 const webhookSecret = process.env.DEPLOY_WEBHOOK_SECRET || '';
 const WEBHOOK_PATH = '/__deploy';
 const MAX_WEBHOOK_BYTES = 5 * 1024 * 1024;
+const feedback = feedbackEnabled(root);
 const LIVE = 'dist';
 const NEXT = '.release-next';
 const PREV = '.release-prev';
@@ -172,7 +175,7 @@ async function sync(reason) {
     log(`Pulled ${behind} commit(s) (${reason}):\n  ${(await git('log', '--format=%h %s', `${before}..HEAD`)).split('\n').join('\n  ')}`);
 
     if (changed.includes('package-lock.json')) await exec('npm', ['ci']);
-    const serverScripts = changed.filter((file) => file === 'scripts/production.mjs' || file === 'scripts/feedback-server.mjs');
+    const serverScripts = changed.filter((file) => ['scripts/production.mjs', 'scripts/feedback-server.mjs', 'scripts/feedback-enabled.mjs'].includes(file));
     if (serverScripts.length) warnOnce(`${serverScripts.join(' and ')} changed; restart this process to use the new version.`);
 
     log('Building…');
@@ -271,6 +274,11 @@ const front = createServer((req, res) => {
     });
     return;
   }
+  if (!feedback) {
+    if (usePreview) proxy(req, res);
+    else respond(res, 404, 'Not found');
+    return;
+  }
   handleFeedbackRequest(req, res).then(
     (handled) => handled || (usePreview ? proxy(req, res) : respond(res, 404, 'Not found')),
     (error) => {
@@ -303,7 +311,8 @@ try {
   startPreview();
 }
 front.listen(port, host, () => {
-  startFeedbackSync();
+  if (feedback) startFeedbackSync();
+  else log('Feedback tool off (production).');
   log(`Serving on http://${host}:${port}, checking upstream every ${interval / 1000}s.`);
   log(webhookSecret ? `Deploy webhook enabled at POST ${WEBHOOK_PATH}.` : 'DEPLOY_WEBHOOK_SECRET not set; deploy webhook disabled.');
 });
