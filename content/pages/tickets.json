@@ -37,32 +37,15 @@
     },
     {
       "type": "p",
-      "html": "Camping is included in all tickets."
-    },
-    {
-      "type": "cols",
-      "rows": [
-        {
-          "left": "<strong>Vehicle</strong> parking or camping",
-          "right": "10€ at the gates only"
-        }
-      ]
+      "html": "Camping is included in all tickets. A ticket is required to enter the camping area."
     },
     {
       "type": "p",
-      "html": "Please park on the camping when sleeping in your vehicle. Sleeping in vehicles on the parking is not allowed."
+      "html": "Upon entry, a 10€ fee will be charged for parking your vehicle on the parking or camping.\nPlease park on the camping when sleeping in your vehicle.\nSleeping in vehicles on the parking is not allowed."
     },
     {
       "type": "p",
-      "html": "Free entrance for children up to 14 years old."
-    },
-    {
-      "type": "p",
-      "html": "Free entrance for persons with Vrijetijdspas Kortemark."
-    },
-    {
-      "type": "p",
-      "html": "Kortemark residents only pay 15€/day with proof of residence."
+      "html": "Free entrance for children up to 14 years old and persons with Vrijetijdspas Kortemark.\nKortemark residents only pay 15€/day with proof of residence."
     },
     {
       "type": "p",
