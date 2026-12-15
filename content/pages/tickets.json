@@ -37,11 +37,11 @@
     },
     {
       "type": "p",
-      "html": "Camping is included in all tickets. A ticket is required to enter the camping area."
+      "html": "Camping is <strong>included</strong> in all tickets. A ticket is <strong>required</strong> to enter the camping area."
     },
     {
       "type": "p",
-      "html": "Upon entry, a 10€ fee will be charged for parking your vehicle on the parking or camping.\nPlease park on the camping when sleeping in your vehicle.\nSleeping in vehicles on the parking is not allowed."
+      "html": "Upon entry, a <strong>10€</strong> fee will be charged for parking your <strong>vehicle</strong> on the parking or camping.\nPlease park on the camping when sleeping in your vehicle.\nSleeping in vehicles on the parking is not allowed."
     },
     {
       "type": "p",
