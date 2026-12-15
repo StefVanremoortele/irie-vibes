@@ -53,6 +53,6 @@
     }
   ],
   "showSocials": false,
-  "useCustomHtml": false,
+  "useCustomHtml": true,
   "customHtml": "Available <b>SOON</b>"
 }
